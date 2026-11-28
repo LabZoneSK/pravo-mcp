@@ -33,6 +33,7 @@ od 2. 8. 2028 (čl. 113 v znení 2026/1744). Nástroj `applies_from` ich vracia 
 | `get_article` | Všetky odseky článku, paragrafu alebo bodu prílohy, napr. `eu-2023-1230:art10`, `eu-2023-1230:annexIII.1.7.4` |
 | `applies_from` | Od kedy sa čo uplatňuje, voliteľne za rok |
 | `cite` | Overí citácie pred odpoveďou (neexistujúce id vráti `ok: false`) |
+| `obligations_by_role` | Povinnosti pre rolu (výrobca, dovozca, distribútor, poskytovateľ AI, nasadzujúci subjekt…), každá s doslovným úryvkom a id ustanovenia. Vyžaduje `npm run obligations` |
 
 Server je len na čítanie, nerobí žiadne sieťové volania a odpovedá iba z lokálneho indexu.
 
@@ -44,6 +45,8 @@ Potrebujete Node.js 22.13+ a `unzip`. Bez ďalších závislostí.
 git clone https://github.com/LabZoneSK/pravo-mcp && cd pravo-mcp
 npm run build      # stiahne oficiálne texty a postaví data/pravo.db (cca 1 minúta)
 npm test
+# voliteľne: povinnosti podľa rolí lokálnym modelom (Ollama), úryvky overené doslovne voči textu
+OLLAMA_URL=http://localhost:11434 PRAVO_MODEL=qwen3.6:35b npm run obligations
 ```
 
 Konfigurácia MCP klienta (Claude Desktop, Cursor a pod.):

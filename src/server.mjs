@@ -4,6 +4,7 @@
 // link, and `cite` lets an assistant check its citations before it answers. Not legal advice.
 import { createInterface } from 'node:readline'
 import { openDb } from './db.mjs'
+import { ROLE_NAMES, ROLES } from './obligations.mjs'
 
 export const DISCLAIMER = 'Nie je to právne poradenstvo. Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ a v Zbierke zákonov SR (odkaz binding_url).'
 
@@ -17,6 +18,8 @@ const TOOLS = [
         inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
     { name: 'applies_from', description: 'Od kedy sa čo uplatňuje: dátumy z ustanovení o účinnosti, s id ustanovenia ako zdrojom. Voliteľne len dátumy v danom roku.',
         inputSchema: { type: 'object', properties: { act: { type: 'string' }, year: { type: 'integer' } } } },
+    { name: 'obligations_by_role', description: `Povinnosti podľa roly, vopred vyťažené lokálnym modelom; každá s doslovným úryvkom a id ustanovenia (overte cez get_provision). Roly: ${ROLES.join(', ')}.`,
+        inputSchema: { type: 'object', properties: { role: { type: 'string', enum: ROLES }, act: { type: 'string' }, query: { type: 'string', description: 'zúženie podľa slov v povinnosti alebo úryvku' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['role'] } },
     { name: 'cite', description: 'Overí citácie pred odpoveďou: pre každé id vráti, či existuje, jeho označenie a začiatok znenia. Necitujte id, ktoré tu neprejde.',
         inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['ids'] } },
 ]
@@ -61,6 +64,15 @@ export function tools(db) {
             const acts = db.prepare('SELECT id, short, dates FROM acts').all().filter((a) => !act || a.id === act)
             return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.id, short: a.short, ...d })))
                 .filter((d) => !year || d.date.startsWith(String(year))).sort((x, y) => x.date.localeCompare(y.date)) }
+        },
+        obligations_by_role: ({ role, act, query, limit = 25 }) => {
+            if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'obligations'").get()) return { error: 'Povinnosti ešte nie sú vyťažené: spustite npm run obligations (lokálny Ollama).' }
+            const terms = (query?.match(/[\p{L}\p{N}]{3,}/gu) ?? []).map(fold)
+            const rows = db.prepare(`SELECT o.provision_id AS id, o.act, o.duty, o.quote, p.label, p.title FROM obligations o JOIN provisions p ON p.id = o.provision_id
+                WHERE o.role = ? ${act ? 'AND o.act = ?' : ''} ORDER BY o.rowid`).all(...[role, ...(act ? [act] : [])])
+                .filter((r) => !terms.length || terms.some((t) => fold(`${r.duty} ${r.quote} ${r.title}`).includes(t)))
+            const done = db.prepare(`SELECT count(*) c FROM obligations_done ${act ? 'WHERE provision_id LIKE ?' : ''}`).get(...(act ? [`${act}:%`] : [])).c
+            return { role: ROLE_NAMES[role], provisions_read: done, obligations: rows.slice(0, Math.min(50, limit)).map((r) => ({ ...r, ...src(r) })) }
         },
         cite: ({ ids = [] }) => ({ citations: ids.slice(0, 30).map((id) => {
             const r = db.prepare('SELECT id, act, label, text FROM provisions WHERE id = ?').get(id)

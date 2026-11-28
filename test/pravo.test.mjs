@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { openDb, storeAct } from '../src/db.mjs'
 import { parseFormex, text } from '../src/formex.mjs'
 import { ftsQuery, handle, snippet, tools } from '../src/server.mjs'
+import { extract, schema, verified } from '../src/obligations.mjs'
 import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
 
 const FMX = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><STI.ART>Vymedzenie pojmov</STI.ART><ALINEA><P>Na účely:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT><QUOT.START CODE="201E"/>a<QUOT.END CODE="201C"/> je A;</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>b</TXT></NP></ITEM><ITEM><NP><NO.P>3.</NO.P><TXT>c</TXT></NP></ITEM><ITEM><NP><NO.P>4.</NO.P><TXT>d</TXT></NP></ITEM></LIST></ALINEA></ARTICLE>
@@ -51,7 +52,8 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     assert.equal(ftsQuery('a "x" návod'), '"návod"')
     const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_provision', arguments: { id: 'eu-x:art4.par1' } } }, t)
     assert.match(r.result.content[0].text, /Nie je to právne poradenstvo/)
-    assert.equal((await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, t)).result.tools.length, 6)
+    assert.equal((await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, t)).result.tools.length, 7)
+    assert.match(t.obligations_by_role({ role: 'vyrobca' }).error, /npm run obligations/)
 })
 
 test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded annexes split at numbered points', () => {
@@ -78,4 +80,21 @@ test('Slov-lex keeps the text of inline links; snippets are whole words', () => 
     const html = '<div id="paragraf-31.odsek-3.text"> Nariadenie vlády č. <a href="x">393/1999 Z. z.</a>, ktorým sa ustanovujú</div>'
     assert.equal(parseSlovlex(html, { id: 'sk-y' })[0].text, 'Nariadenie vlády č. 393/1999 Z. z., ktorým sa ustanovujú')
     assert.equal(snippet('Výrobcovia zabezpečia návod na použitie.', 'vyrobc', 20), 'Výrobcovia zabezpečia …')
+})
+
+test('obligations: only quotes found verbatim survive; the tool returns them by role with the provision id', async () => {
+    const text = 'Výrobcovia zabezpečia, aby boli k strojovému zariadeniu priložené návod na použitie a informácie.'
+    assert.deepEqual(verified([{ role: 'vyrobca', duty: 'priložiť návod', quote: 'Výrobcovia zabezpečia, aby boli k strojovému zariadeniu priložené návod' },
+        { role: 'vyrobca', duty: 'vymyslené', quote: 'Výrobcovia musia platiť poplatok za každé zariadenie' }, { role: 'kto', duty: 'x', quote: text }], text).map((o) => o.duty), ['priložiť návod'])
+    const fake = async () => ({ ok: true, json: async () => ({ message: { content: JSON.stringify({ obligations: [{ role: 'vyrobca', duty: 'priložiť návod', quote: 'priložené návod na použitie a informácie' }] }) } }) })
+    assert.equal((await extract({ label: 'Čl. 10 ods. 7', title: 'Povinnosti', text }, { fetcher: fake }))[0].role, 'vyrobca')
+    const db = openDb(join(mkdtempSync(join(tmpdir(), 'pravo-')), 'o.db'))
+    storeAct(db, { id: 'eu-z', title: 'Z', short: 'Z', version: 'v', url: 'https://u' }, [{ id: 'eu-z:art10.par7', label: 'Čl. 10 ods. 7', title: 'Povinnosti výrobcov', text }])
+    schema(db)
+    db.prepare("INSERT INTO obligations (provision_id, act, role, duty, quote) VALUES ('eu-z:art10.par7', 'eu-z', 'vyrobca', 'priložiť návod', 'priložené návod')").run()
+    db.prepare("INSERT INTO obligations_done (provision_id, n) VALUES ('eu-z:art10.par7', 1)").run()
+    const r = tools(db).obligations_by_role({ role: 'vyrobca', query: 'navod' })
+    assert.equal(r.obligations[0].id, 'eu-z:art10.par7')
+    assert.equal(r.obligations[0].label, 'Čl. 10 ods. 7')
+    assert.equal(tools(db).obligations_by_role({ role: 'vyrobca', query: 'poplatok' }).obligations.length, 0)
 })
