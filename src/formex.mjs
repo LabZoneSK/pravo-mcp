@@ -15,19 +15,23 @@ export function text(xml) {
 }
 
 const first = (re, s) => re.exec(s)?.[1] ?? ''
+// Pure: Formex identifier part -> citation form: "004A" -> "4a", "001" -> "1" (inserted articles/paragraphs keep their letter).
+export const ident = (s) => (s ?? '').replace(/^0+(?=\d)/, '').toLowerCase()
 const blocks = (tag, xml) => [...xml.matchAll(new RegExp(`<${tag}\\b([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'g'))].map((m) => ({ attrs: m[1], body: m[2] }))
 
 // Pure: provisions of one act. act: {id}. Returns [{id, label, title, text}].
 export function parseFormex(xml, act) {
     const out = []
     for (const a of blocks('ARTICLE', xml)) {
-        const n = Number(first(/IDENTIFIER="(\d+)/, a.attrs))
+        const n = ident(first(/IDENTIFIER="([^".]+)/, a.attrs))
         if (!n) continue
         const title = text(first(/<STI\.ART>([\s\S]*?)<\/STI\.ART>/, a.body))
-        const parags = blocks('PARAG', a.body)
+        // Only the article's own paragraphs: amending articles quote paragraphs of other acts (e.g. AI Act art. 108).
+        const raw = first(/IDENTIFIER="([^".]+)/, a.attrs)
+        const parags = blocks('PARAG', a.body).filter((p) => first(/IDENTIFIER="([^".]+)\./, p.attrs) === raw)
         if (parags.length) {
             for (const p of parags) {
-                const k = Number(first(/IDENTIFIER="\d+\.(\d+)/, p.attrs))
+                const k = ident(first(/IDENTIFIER="[^".]+\.([^"]+)"/, p.attrs))
                 out.push({ id: `${act.id}:art${n}.par${k}`, label: `Čl. ${n} ods. ${k}`, title, text: text(p.body) })
             }
             continue
@@ -79,10 +83,11 @@ export function parseFormex(xml, act) {
         starts.forEach((s, i) => {
             const seg = x.body.slice(s, starts[i + 1] ?? x.body.length)
             const ti = first(/^<GR\.SEQ\b[^>]*>\s*<TITLE>([\s\S]*?)<\/TITLE>/, seg)
-            const num = (first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)).replace(/\.$/, '')
+            const num = (first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)
+                || first(/(?:ČASŤ|ODDIEL|KAPITOLA)\s+([A-Z0-9]+)/i, text(ti))).replace(/\.$/, '')
             const key = num.replace(/\s+/g, '').replace(/[^\p{L}\p{N}.]/gu, '') || `s${i + 1}`
             const heading = text(ti).replace(/\n/g, ' ')
-            push(key, `Príloha ${roman} bod ${num || i + 1}`, `${annexTitle}: ${heading}`.slice(0, 300), seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, ''))
+            push(key, `Príloha ${roman} ${/^[A-Z]$/.test(num) ? 'časť' : 'bod'} ${num || i + 1}`, `${annexTitle}: ${heading}`.slice(0, 300), seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, ''))
         })
     }
     return out

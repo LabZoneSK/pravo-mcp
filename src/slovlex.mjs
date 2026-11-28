@@ -7,7 +7,9 @@ const clean = (s) => s.replace(/<[^>]+>/g, '').replace(/&(#\d+|[a-z]+);/g, (m, e
 
 // Pure: [{id, label, title, text}] for one act. act: {id}.
 export function parseSlovlex(html, act) {
-    const divs = [...html.matchAll(/<div[^>]*\bid="(paragraf-[^"]+)"[^>]*>([^<]*)/g)].map((m) => ({ id: m[1], text: clean(m[2]) }))
+    // Leaf divs (.text, .oznacenie, .nadpis) hold inline links to other acts; keep their text up to the closing </div>.
+    const divs = [...html.matchAll(/<div[^>]*\bid="(paragraf-[^"]+\.(?:text|oznacenie|nadpis))"[^>]*>([\s\S]*?)<\/div>/g)]
+        .map((m) => ({ id: m[1], text: clean(m[2].replace(/<sup[^>]*>[\s\S]*?<\/sup>/g, '')) }))
     const groups = new Map()
     const titles = new Map()
     for (const d of divs) {

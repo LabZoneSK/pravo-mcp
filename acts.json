@@ -82,14 +82,7 @@
     "year": 2008,
     "no": 436,
     "title": "Nariadenie vlády č. 436/2008 Z. z., ktorým sa ustanovujú podrobnosti o technických požiadavkách a postupoch posudzovania zhody, ktoré sa vzťahujú na strojové zariadenia",
-    "short": "NV 436/2008 o strojových zariadeniach",
-    "dates": [
-      {
-        "date": "2027-01-20",
-        "what": "Nahrádza ho nariadenie (EÚ) 2023/1230 (pozri zákon 56/2018 v znení 88/2026)",
-        "source": "eu-2023-1230:art54"
-      }
-    ]
+    "short": "NV 436/2008 o strojových zariadeniach"
   },
   {
     "id": "sk-2025-83",

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { openDb, storeAct } from '../src/db.mjs'
 import { parseFormex, text } from '../src/formex.mjs'
-import { ftsQuery, handle, tools } from '../src/server.mjs'
+import { ftsQuery, handle, snippet, tools } from '../src/server.mjs'
 import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
 
 const FMX = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><STI.ART>Vymedzenie pojmov</STI.ART><ALINEA><P>Na účely:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT><QUOT.START CODE="201E"/>a<QUOT.END CODE="201C"/> je A;</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>b</TXT></NP></ITEM><ITEM><NP><NO.P>3.</NO.P><TXT>c</TXT></NP></ITEM><ITEM><NP><NO.P>4.</NO.P><TXT>d</TXT></NP></ITEM></LIST></ALINEA></ARTICLE>
@@ -64,4 +64,18 @@ test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded an
     assert.match(p['eu-m:annexIII.1.7.4.2'].title, /Obsah návodu/)
     const flat = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Systémy:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT>Biometria</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>Kritická infraštruktúra</TXT></NP></ITEM></LIST></CONS.ANNEX>`
     assert.deepEqual(parseFormex(flat, { id: 'eu-a' }).map((x) => x.id), ['eu-a:annexIII', 'eu-a:annexIII.1', 'eu-a:annexIII.2'])
+})
+
+test('inserted articles and paragraphs keep their letter; quoted paragraphs of other acts stay inside the article', () => {
+    const x = `<ARTICLE IDENTIFIER="006"><TI.ART>Článok 6</TI.ART><STI.ART>Klasifikácia</STI.ART><PARAG IDENTIFIER="006.001"><NO.PARAG>1.</NO.PARAG><ALINEA>Prvý.</ALINEA></PARAG><PARAG IDENTIFIER="006.001A"><NO.PARAG>1a.</NO.PARAG><ALINEA>Vložený.</ALINEA></PARAG></ARTICLE>
+<ARTICLE IDENTIFIER="025A"><TI.ART>Článok 25a</TI.ART><STI.ART>Núdzový režim</STI.ART><PARAG IDENTIFIER="025A.001"><NO.PARAG>1.</NO.PARAG><ALINEA>Nový.</ALINEA></PARAG></ARTICLE>
+<ARTICLE IDENTIFIER="108"><TI.ART>Článok 108</TI.ART><STI.ART>Zmena</STI.ART><ALINEA>V článku 17 sa dopĺňa:<QUOT.S><PARAG IDENTIFIER="017.003"><ALINEA>Cudzí.</ALINEA></PARAG></QUOT.S></ALINEA></ARTICLE>`
+    const ids = parseFormex(x, { id: 'eu-y' }).map((p) => p.id)
+    assert.deepEqual(ids, ['eu-y:art6.par1', 'eu-y:art6.par1a', 'eu-y:art25a.par1', 'eu-y:art108'])
+})
+
+test('Slov-lex keeps the text of inline links; snippets are whole words', () => {
+    const html = '<div id="paragraf-31.odsek-3.text"> Nariadenie vlády č. <a href="x">393/1999 Z. z.</a>, ktorým sa ustanovujú</div>'
+    assert.equal(parseSlovlex(html, { id: 'sk-y' })[0].text, 'Nariadenie vlády č. 393/1999 Z. z., ktorým sa ustanovujú')
+    assert.equal(snippet('Výrobcovia zabezpečia návod na použitie.', 'vyrobc', 20), 'Výrobcovia zabezpečia …')
 })

@@ -21,6 +21,18 @@ const TOOLS = [
         inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['ids'] } },
 ]
 
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+// Pure: about 240 characters of whole words around the first query term (diacritics-insensitive), no markers.
+export function snippet(text, query, width = 240) {
+    const terms = (query.match(/[\p{L}\p{N}]{3,}/gu) ?? []).map(fold)
+    const f = fold(text)
+    const at = Math.max(0, Math.min(...terms.map((t) => f.indexOf(t)).filter((i) => i >= 0), text.length))
+    let from = Math.max(0, at - width / 3), to = Math.min(text.length, from + width)
+    while (from > 0 && /\S/.test(text[from - 1])) from -= 1
+    while (to < text.length && /\S/.test(text[to])) to += 1
+    return `${from > 0 ? '… ' : ''}${text.slice(from, to).replace(/\s+/g, ' ').trim()}${to < text.length ? ' …' : ''}`
+}
+
 // Pure-ish: FTS5 query from free text (each term >= 3 chars quoted; OR, ranked by bm25).
 export const ftsQuery = (q) => (q.match(/[\p{L}\p{N}]{3,}/gu) ?? []).slice(0, 12).map((t) => `"${t}"`).join(' OR ')
 
@@ -32,10 +44,10 @@ export function tools(db) {
         search_law: ({ query, act, limit = 8 }) => {
             const q = ftsQuery(query ?? '')
             if (!q) return { results: [], note: 'Zadajte aspoň jedno slovo s 3 a viac znakmi.' }
-            const rows = db.prepare(`SELECT p.id, p.act, p.label, p.title, snippet(provisions_fts, 4, '«', '»', ' … ', 24) AS snippet
+            const rows = db.prepare(`SELECT p.id, p.act, p.label, p.title, p.text
                 FROM provisions_fts JOIN provisions p ON p.id = provisions_fts.id WHERE provisions_fts MATCH ? ${act ? 'AND p.act = ?' : ''}
                 ORDER BY bm25(provisions_fts) LIMIT ?`).all(...[q, ...(act ? [act] : []), Math.min(20, Math.max(1, limit))])
-            return { results: rows.map((r) => ({ ...r, ...src(r) })) }
+            return { results: rows.map(({ text, ...r }) => ({ ...r, snippet: snippet(text, query), ...src(r) })) }
         },
         get_provision: ({ id }) => {
             const r = db.prepare('SELECT * FROM provisions WHERE id = ?').get(id)

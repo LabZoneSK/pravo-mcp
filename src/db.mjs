@@ -13,6 +13,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS provisions_fts USING fts5(id UNINDEXED, act U
 }
 
 export function storeAct(db, act, provisions) {
+    const ids = provisions.map((p) => p.id)
+    const dup = ids.find((id, i) => ids.indexOf(id) !== i)
+    if (dup) throw new Error(`${act.id}: duplicate provision id ${dup}`)
     db.exec('BEGIN')
     try {
         db.prepare('DELETE FROM provisions WHERE act = ?').run(act.id)

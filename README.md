@@ -30,7 +30,7 @@ od 2. 8. 2028 (čl. 113 v znení 2026/1744). Nástroj `applies_from` ich vracia 
 | `list_acts` | Predpisy v indexe, verzie, zdroje, kľúčové dátumy |
 | `search_law` | Fulltext bez ohľadu na diakritiku; id, označenie (Čl./§, ods.), nadpis, úryvok |
 | `get_provision` | Úplné znenie ustanovenia, napr. `eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1` |
-| `get_article` | Všetky odseky článku alebo paragrafu, napr. `eu-2023-1230:art10` |
+| `get_article` | Všetky odseky článku, paragrafu alebo bodu prílohy, napr. `eu-2023-1230:art10`, `eu-2023-1230:annexIII.1.7.4` |
 | `applies_from` | Od kedy sa čo uplatňuje, voliteľne za rok |
 | `cite` | Overí citácie pred odpoveďou (neexistujúce id vráti `ok: false`) |
 
