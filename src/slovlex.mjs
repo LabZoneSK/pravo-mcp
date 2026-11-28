@@ -1,0 +1,36 @@
+// Slov-lex static HTML (static.slov-lex.sk) -> provisions per paragraph (§) and subsection (odsek), letters inside.
+// The HTML is informative; the binding text is the PDF the page links to. Pure, no dependencies.
+
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' }
+const clean = (s) => s.replace(/<[^>]+>/g, '').replace(/&(#\d+|[a-z]+);/g, (m, e) => (e[0] === '#' ? String.fromCodePoint(Number(e.slice(1))) : ENT[e] ?? m))
+    .replace(/\s+/g, ' ').trim()
+
+// Pure: [{id, label, title, text}] for one act. act: {id}.
+export function parseSlovlex(html, act) {
+    const divs = [...html.matchAll(/<div[^>]*\bid="(paragraf-[^"]+)"[^>]*>([^<]*)/g)].map((m) => ({ id: m[1], text: clean(m[2]) }))
+    const groups = new Map()
+    const titles = new Map()
+    for (const d of divs) {
+        const p = /^paragraf-(\d+[a-z]*)/.exec(d.id)?.[1]
+        if (!p) continue
+        if (d.id === `paragraf-${p}.nadpis`) { titles.set(p, d.text); continue }
+        if (!/\.(text|oznacenie)$/.test(d.id) || !d.text) continue
+        const ods = /\.odsek-(\d+[a-z]*)/.exec(d.id)?.[1] ?? null
+        const key = `${p}|${ods ?? ''}`
+        if (!groups.has(key)) groups.set(key, { p, ods, parts: [] })
+        if (d.id.endsWith('.oznacenie') && !/pismeno|bod/.test(d.id)) continue // "(1)" labels: the id already says it
+        groups.get(key).parts.push(d.text)
+    }
+    return [...groups.values()].map((g) => ({
+        id: `${act.id}:§${g.p}${g.ods ? `.ods${g.ods}` : ''}`,
+        label: `§ ${g.p}${g.ods ? ` ods. ${g.ods}` : ''}`,
+        title: titles.get(g.p) ?? '',
+        text: g.parts.join(' ').replace(/\s+([a-z]\))\s/g, '\n$1 ').trim(),
+    })).filter((x) => x.text)
+}
+
+// Pure: newest version date (YYYYMMDD) on a Slov-lex version list page that is not after `today`.
+export function latestVersion(listHtml, today = new Date()) {
+    const max = today.toISOString().slice(0, 10).replace(/-/g, '')
+    return [...new Set([...listHtml.matchAll(/href="(\d{8})\.html"/g)].map((m) => m[1]))].filter((d) => d <= max).sort().at(-1) ?? null
+}

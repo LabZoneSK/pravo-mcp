@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { openDb, storeAct } from '../src/db.mjs'
+import { parseFormex, text } from '../src/formex.mjs'
+import { ftsQuery, handle, tools } from '../src/server.mjs'
+import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
+
+const FMX = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><STI.ART>Vymedzenie pojmov</STI.ART><ALINEA><P>Na účely:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT><QUOT.START CODE="201E"/>a<QUOT.END CODE="201C"/> je A;</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>b</TXT></NP></ITEM><ITEM><NP><NO.P>3.</NO.P><TXT>c</TXT></NP></ITEM><ITEM><NP><NO.P>4.</NO.P><TXT>d</TXT></NP></ITEM></LIST></ALINEA></ARTICLE>
+<ARTICLE IDENTIFIER="004"><TI.ART>Článok 4</TI.ART><STI.ART>Gramotnosť v oblasti AI</STI.ART><PARAG IDENTIFIER="004.001"><NO.PARAG>1.</NO.PARAG><ALINEA>Poskytovatelia prijmú opatrenia.<NOTE>poznámka</NOTE></ALINEA></PARAG><PARAG IDENTIFIER="004.002"><NO.PARAG>2.</NO.PARAG><ALINEA>Komisia podporuje.</ALINEA></PARAG></ARTICLE>
+<ARTICLE IDENTIFIER="113"><TI.ART>Článok 113</TI.ART><STI.ART>Nadobudnutie účinnosti</STI.ART><ALINEA>Uplatňuje sa od 2. augusta 2026.</ALINEA></ARTICLE>
+<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Návod na použitie</P></CONS.ANNEX>`
+
+const SLX = `<div class="paragraf" id="paragraf-2"><div id="paragraf-2.oznacenie">§ 2</div><div id="paragraf-2.nadpis">Základné pojmy</div>
+<div id="paragraf-2.odsek-1"><div id="paragraf-2.odsek-1.oznacenie">(1)</div><div id="paragraf-2.odsek-1.text">Na účely tohto zákona sa rozumie</div>
+<div id="paragraf-2.odsek-1.pismeno-a"><div id="paragraf-2.odsek-1.pismeno-a.oznacenie">a)</div><div id="paragraf-2.odsek-1.pismeno-a.text"> výrobkom vec,</div></div></div></div>`
+
+test('Formex: paragraphs, numbered points, plain articles, annexes; notes dropped, quotes kept', () => {
+    const p = parseFormex(FMX, { id: 'eu-x' })
+    const by = Object.fromEntries(p.map((x) => [x.id, x]))
+    assert.equal(by['eu-x:art4.par1'].label, 'Čl. 4 ods. 1')
+    assert.equal(by['eu-x:art4.par1'].text, '1. Poskytovatelia prijmú opatrenia.')
+    assert.equal(by['eu-x:art4.par1'].title, 'Gramotnosť v oblasti AI')
+    assert.equal(by['eu-x:art3.pt1'].text, '1. „a“ je A;')
+    assert.ok(by['eu-x:art113'].text.includes('2. augusta 2026'))
+    assert.equal(by['eu-x:annexIII.c1'].label, 'Príloha III (časť 1)')
+    assert.equal(text('a &amp; b'), 'a & b')
+})
+
+test('Slov-lex: § and odsek ids, letters inside, title; newest version not after today', () => {
+    const [p] = parseSlovlex(SLX, { id: 'sk-x' })
+    assert.equal(p.id, 'sk-x:§2.ods1')
+    assert.equal(p.label, '§ 2 ods. 1')
+    assert.equal(p.title, 'Základné pojmy')
+    assert.equal(p.text, 'Na účely tohto zákona sa rozumie\na) výrobkom vec,')
+    assert.equal(latestVersion('href="20250101.html" href="20260530.html" href="20300101.html"', new Date('2026-11-28')), '20260530')
+})
+
+test('MCP tools: search without diacritics, get, article, dates by year, cite checks ids', async () => {
+    const db = openDb(join(mkdtempSync(join(tmpdir(), 'pravo-')), 't.db'))
+    storeAct(db, { id: 'eu-x', title: 'X', short: 'X', version: '2026-07-27', url: 'https://u', dates: [{ date: '2027-12-02', what: 'high-risk', source: 'eu-x:art113' }] }, parseFormex(FMX, { id: 'eu-x' }))
+    const t = tools(db)
+    assert.equal(t.search_law({ query: 'navod na pouzitie' }).results[0].id, 'eu-x:annexIII.c1')
+    assert.equal(t.get_provision({ id: 'eu-x:art4.par2' }).text, '2. Komisia podporuje.')
+    assert.equal(t.get_article({ id: 'eu-x:art4' }).provisions.length, 2)
+    assert.equal(t.get_article({ id: 'eu-x:art4' }).act_name, 'X')
+    assert.deepEqual(t.applies_from({ year: 2027 }).dates.map((d) => d.date), ['2027-12-02'])
+    assert.deepEqual(t.cite({ ids: ['eu-x:art4.par1', 'eu-x:art9'] }).citations.map((c) => c.ok), [true, false])
+    assert.equal(ftsQuery('a "x" návod'), '"návod"')
+    const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_provision', arguments: { id: 'eu-x:art4.par1' } } }, t)
+    assert.match(r.result.content[0].text, /Nie je to právne poradenstvo/)
+    assert.equal((await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, t)).result.tools.length, 6)
+})

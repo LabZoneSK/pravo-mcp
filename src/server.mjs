@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// pravo-mcp: local, read-only MCP server (stdio) over EU and Slovak law for manufacturers. Answers come only from the
+// local index built by src/build.mjs; every provision carries its id (e.g. eu-2024-1689:art4.par1), label and source
+// link, and `cite` lets an assistant check its citations before it answers. Not legal advice.
+import { createInterface } from 'node:readline'
+import { openDb } from './db.mjs'
+
+export const DISCLAIMER = 'Nie je to právne poradenstvo. Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ a v Zbierke zákonov SR (odkaz binding_url).'
+
+const TOOLS = [
+    { name: 'list_acts', description: 'Predpisy v indexe: názov, verzia (dátum konsolidácie), zdroj a kľúčové dátumy uplatňovania.', inputSchema: { type: 'object', properties: {} } },
+    { name: 'search_law', description: 'Fulltextové vyhľadávanie v ustanoveniach (bez ohľadu na diakritiku). Vráti id, označenie (Čl./§, ods.), nadpis a úryvok. Slová kratšie ako 3 znaky sa ignorujú.',
+        inputSchema: { type: 'object', properties: { query: { type: 'string' }, act: { type: 'string', description: 'id predpisu z list_acts (nepovinné)' }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, required: ['query'] } },
+    { name: 'get_provision', description: 'Úplné znenie jedného ustanovenia podľa id (napr. eu-2024-1689:art4.par1, sk-2018-56:§2.ods1) so zdrojom.',
+        inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'get_article', description: 'Všetky odseky jedného článku alebo paragrafu (napr. eu-2023-1230:art10, sk-2018-56:§5).',
+        inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'applies_from', description: 'Od kedy sa čo uplatňuje: dátumy z ustanovení o účinnosti, s id ustanovenia ako zdrojom. Voliteľne len dátumy v danom roku.',
+        inputSchema: { type: 'object', properties: { act: { type: 'string' }, year: { type: 'integer' } } } },
+    { name: 'cite', description: 'Overí citácie pred odpoveďou: pre každé id vráti, či existuje, jeho označenie a začiatok znenia. Necitujte id, ktoré tu neprejde.',
+        inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['ids'] } },
+]
+
+// Pure-ish: FTS5 query from free text (each term >= 3 chars quoted; OR, ranked by bm25).
+export const ftsQuery = (q) => (q.match(/[\p{L}\p{N}]{3,}/gu) ?? []).slice(0, 12).map((t) => `"${t}"`).join(' OR ')
+
+export function tools(db) {
+    const actRow = (id) => db.prepare('SELECT * FROM acts WHERE id = ?').get(id)
+    const src = (r) => { const a = actRow(r.act); return { act_name: a?.short, version: a?.version, url: a?.url, binding_url: a?.binding_url } }
+    return {
+        list_acts: () => db.prepare('SELECT id, title, version, url, binding_url, dates FROM acts ORDER BY id').all().map((a) => ({ ...a, dates: JSON.parse(a.dates) })),
+        search_law: ({ query, act, limit = 8 }) => {
+            const q = ftsQuery(query ?? '')
+            if (!q) return { results: [], note: 'Zadajte aspoň jedno slovo s 3 a viac znakmi.' }
+            const rows = db.prepare(`SELECT p.id, p.act, p.label, p.title, snippet(provisions_fts, 4, '«', '»', ' … ', 24) AS snippet
+                FROM provisions_fts JOIN provisions p ON p.id = provisions_fts.id WHERE provisions_fts MATCH ? ${act ? 'AND p.act = ?' : ''}
+                ORDER BY bm25(provisions_fts) LIMIT ?`).all(...[q, ...(act ? [act] : []), Math.min(20, Math.max(1, limit))])
+            return { results: rows.map((r) => ({ ...r, ...src(r) })) }
+        },
+        get_provision: ({ id }) => {
+            const r = db.prepare('SELECT * FROM provisions WHERE id = ?').get(id)
+            return r ? { ...r, ...src(r) } : { error: `Ustanovenie ${id} nie je v indexe. Použite search_law.` }
+        },
+        get_article: ({ id }) => {
+            const rows = db.prepare("SELECT * FROM provisions WHERE id = ? OR id LIKE ? ESCAPE '\\' ORDER BY rowid").all(id, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
+            return rows.length ? { id, provisions: rows.map((r) => ({ id: r.id, label: r.label, title: r.title, text: r.text })), ...src(rows[0]) } : { error: `${id} nie je v indexe.` }
+        },
+        applies_from: ({ act, year } = {}) => {
+            const acts = db.prepare('SELECT id, short, dates FROM acts').all().filter((a) => !act || a.id === act)
+            return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.id, short: a.short, ...d })))
+                .filter((d) => !year || d.date.startsWith(String(year))).sort((x, y) => x.date.localeCompare(y.date)) }
+        },
+        cite: ({ ids = [] }) => ({ citations: ids.slice(0, 30).map((id) => {
+            const r = db.prepare('SELECT id, act, label, text FROM provisions WHERE id = ?').get(id)
+            return r ? { id, ok: true, label: r.label, start: r.text.slice(0, 200), ...src(r) } : { id, ok: false }
+        }) }),
+    }
+}
+
+// One JSON-RPC message -> response (null for notifications).
+export async function handle(msg, impl) {
+    const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result })
+    if (msg.method === 'initialize') return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
+        serverInfo: { name: 'pravo-mcp', version: '0.1.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER}` })
+    if (msg.method === 'tools/list') return reply({ tools: TOOLS })
+    if (msg.method === 'ping') return reply({})
+    if (msg.method === 'tools/call') {
+        const fn = impl[msg.params?.name]
+        if (!fn) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool ${msg.params?.name}` } }
+        try {
+            return reply({ content: [{ type: 'text', text: JSON.stringify({ ...fn(msg.params.arguments ?? {}), disclaimer: DISCLAIMER }, null, 1) }] })
+        } catch (err) {
+            return reply({ content: [{ type: 'text', text: `Chyba: ${err.message}` }], isError: true })
+        }
+    }
+    if (msg.id === undefined) return null
+    return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `method not found: ${msg.method}` } }
+}
+
+if (process.argv[1] === import.meta.filename) {
+    const impl = tools(openDb())
+    createInterface({ input: process.stdin }).on('line', async (line) => {
+        let msg
+        try { msg = JSON.parse(line) } catch { return }
+        const res = await handle(msg, impl)
+        if (res) process.stdout.write(`${JSON.stringify(res)}\n`)
+    })
+}

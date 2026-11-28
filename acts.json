@@ -1,0 +1,102 @@
+[
+  {
+    "id": "eu-2023-1230",
+    "kind": "eu",
+    "title": "Nariadenie (EÚ) 2023/1230 o strojových zariadeniach",
+    "short": "Nariadenie o strojových zariadeniach",
+    "cellar": "4dffb5bc-9090-11f1-9262-01aa75ed71a1",
+    "celex": "02023R1230-20260727",
+    "version": "2026-07-27",
+    "url": "https://eur-lex.europa.eu/legal-content/SK/TXT/?uri=CELEX:02023R1230-20260727",
+    "dates": [
+      {
+        "date": "2026-10-20",
+        "what": "Čl. 50 ods. 1",
+        "source": "eu-2023-1230:art54"
+      },
+      {
+        "date": "2027-01-20",
+        "what": "Nariadenie sa uplatňuje (ostatné ustanovenia); skoršie dátumy pre čl. 6, 26 až 42, 47, 48, 52, 53 pozri čl. 54",
+        "source": "eu-2023-1230:art54"
+      }
+    ]
+  },
+  {
+    "id": "eu-2024-1689",
+    "kind": "eu",
+    "title": "Nariadenie (EÚ) 2024/1689 o umelej inteligencii (AI Act), konsolidované znenie po zmene nariadením (EÚ) 2026/1744",
+    "short": "AI Act",
+    "cellar": "b1730fb2-8f1c-11f1-9262-01aa75ed71a1",
+    "celex": "02024R1689-20260727",
+    "version": "2026-07-27",
+    "url": "https://eur-lex.europa.eu/legal-content/SK/TXT/?uri=CELEX:02024R1689-20260727",
+    "dates": [
+      {
+        "date": "2025-02-02",
+        "what": "Kapitoly I a II (vrátane čl. 4 gramotnosť v oblasti AI a zakázaných praktík podľa čl. 5)",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2025-08-02",
+        "what": "Kapitola III oddiel 4, kapitoly V, VII, XII a čl. 78 (modely AI na všeobecné účely, riadenie, sankcie), okrem čl. 101",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2026-07-27",
+        "what": "Články 102 až 110",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2026-08-02",
+        "what": "Nariadenie sa uplatňuje (všeobecne)",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2026-12-02",
+        "what": "Čl. 5 ods. 1 prvý pododsek písm. ba) a bb), čl. 5 ods. 1a a 1b",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2027-12-02",
+        "what": "Kapitola III oddiely 1 až 3 pre vysokorizikové systémy AI podľa čl. 6 ods. 2 a prílohy III",
+        "source": "eu-2024-1689:art113"
+      },
+      {
+        "date": "2028-08-02",
+        "what": "Kapitola III oddiely 1 až 3 pre vysokorizikové systémy AI podľa čl. 6 ods. 1 a prílohy I",
+        "source": "eu-2024-1689:art113"
+      }
+    ]
+  },
+  {
+    "id": "sk-2018-56",
+    "kind": "sk",
+    "year": 2018,
+    "no": 56,
+    "title": "Zákon č. 56/2018 Z. z. o posudzovaní zhody výrobku, sprístupňovaní určeného výrobku na trhu a o dohľade nad určeným výrobkom",
+    "short": "Zákon 56/2018"
+  },
+  {
+    "id": "sk-2008-436",
+    "kind": "sk",
+    "year": 2008,
+    "no": 436,
+    "title": "Nariadenie vlády č. 436/2008 Z. z., ktorým sa ustanovujú podrobnosti o technických požiadavkách a postupoch posudzovania zhody, ktoré sa vzťahujú na strojové zariadenia",
+    "short": "NV 436/2008 o strojových zariadeniach",
+    "dates": [
+      {
+        "date": "2027-01-20",
+        "what": "Nahrádza ho nariadenie (EÚ) 2023/1230 (pozri zákon 56/2018 v znení 88/2026)",
+        "source": "eu-2023-1230:art54"
+      }
+    ]
+  },
+  {
+    "id": "sk-2025-83",
+    "kind": "sk",
+    "year": 2025,
+    "no": 83,
+    "title": "Zákon č. 83/2025 Z. z. o všeobecnej bezpečnosti výrobkov",
+    "short": "Zákon 83/2025"
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "name": "pravo-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP server over EU and Slovak law for manufacturers (Machinery Regulation, AI Act, Slovak product acts), in Slovak, with article and paragraph citations.",
+  "type": "module",
+  "license": "MIT",
+  "author": "LabZone s.r.o. (https://www.labzone.tech)",
+  "bin": { "pravo-mcp": "src/server.mjs" },
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "build": "node --no-warnings src/build.mjs",
+    "start": "node --no-warnings src/server.mjs",
+    "test": "node --no-warnings --test"
+  }
+}
