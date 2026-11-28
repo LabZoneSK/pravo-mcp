@@ -39,15 +39,51 @@ export function parseFormex(xml, act) {
             for (const it of numbered) out.push({ id: `${act.id}:art${n}.pt${it.no}`, label: `Čl. ${n} bod ${it.no}`, title, text: text(it.body) })
         } else out.push({ id: `${act.id}:art${n}`, label: `Čl. ${n}`, title, text: text(a.body.replace(/<TI\.ART>[\s\S]*?<\/TI\.ART>|<STI\.ART>[\s\S]*?<\/STI\.ART>/g, '')) })
     }
-    // Annexes: roman numeral from the title, text in chunks of about 1,500 characters at line breaks.
+    // Annexes: split at every heading group (GR.SEQ) and named by its own number, e.g. annexIII.1.7.4.2 = "Príloha III
+    // bod 1.7.4.2"; text before the first heading is the annex intro. Long sections are split into parts at line breaks.
     for (const x of blocks('CONS\\.ANNEX', xml).concat(blocks('ANNEX', xml))) {
         const head = text(first(/<TITLE>([\s\S]*?)<\/TITLE>/, x.body))
         const roman = first(/PR[ÍI]LOHA\s+([IVXLC]+)/i, head) || String(out.length)
-        const lines = text(x.body).split('\n')
-        let chunk = [], c = 0
-        const flush = () => { if (chunk.length) out.push({ id: `${act.id}:annex${roman}.c${++c}`, label: `Príloha ${roman} (časť ${c})`, title: head.split('\n').slice(0, 2).join(' – '), text: chunk.join('\n') }); chunk = [] }
-        for (const l of lines) { chunk.push(l); if (chunk.join('\n').length > 1500) flush() }
-        flush()
+        const annexTitle = head.split('\n').slice(0, 2).join(' – ')
+        const starts = [...x.body.matchAll(/<GR\.SEQ\b[^>]*>/g)].map((m) => m.index)
+        const seen = new Map()
+        const push = (key, label, title, body) => {
+            const lines = text(body).split('\n').filter(Boolean)
+            if (!lines.length) return
+            const n = (seen.get(key) ?? 0) + 1
+            seen.set(key, n)
+            const id = `${act.id}:annex${roman}${key ? `.${key}` : ''}${n > 1 ? `~${n}` : ''}`
+            let chunk = [], part = 0
+            const flush = () => {
+                if (!chunk.length) return
+                part += 1
+                out.push({ id: part > 1 ? `${id}.p${part}` : id, label: part > 1 ? `${label} (časť ${part})` : label, title, text: chunk.join('\n') })
+                chunk = []
+            }
+            for (const l of lines) { chunk.push(l); if (chunk.join('\n').length > 3500) flush() }
+            flush()
+        }
+        const bodyStart = x.body.indexOf('</TITLE>') + 8
+        if (!starts.length) {
+            // No heading groups (e.g. AI Act Annex III): split the text at top-level numbered lines "1.", "2.", …
+            const sections = [{ num: '', lines: [] }]
+            for (const l of text(x.body.slice(bodyStart)).split('\n')) {
+                const m = /^(\d+)\.\s/.exec(l)
+                if (m && Number(m[1]) === (Number(sections.at(-1).num) || 0) + 1) sections.push({ num: m[1], lines: [] })
+                sections.at(-1).lines.push(l)
+            }
+            for (const s of sections) push(s.num, s.num ? `Príloha ${roman} bod ${s.num}` : `Príloha ${roman}`, annexTitle, s.lines.join('\n'))
+            continue
+        }
+        push('', `Príloha ${roman}`, annexTitle, x.body.slice(bodyStart, starts[0] ?? x.body.length))
+        starts.forEach((s, i) => {
+            const seg = x.body.slice(s, starts[i + 1] ?? x.body.length)
+            const ti = first(/^<GR\.SEQ\b[^>]*>\s*<TITLE>([\s\S]*?)<\/TITLE>/, seg)
+            const num = (first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)).replace(/\.$/, '')
+            const key = num.replace(/\s+/g, '').replace(/[^\p{L}\p{N}.]/gu, '') || `s${i + 1}`
+            const heading = text(ti).replace(/\n/g, ' ')
+            push(key, `Príloha ${roman} bod ${num || i + 1}`, `${annexTitle}: ${heading}`.slice(0, 300), seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, ''))
+        })
     }
     return out
 }

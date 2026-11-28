@@ -25,7 +25,7 @@ test('Formex: paragraphs, numbered points, plain articles, annexes; notes droppe
     assert.equal(by['eu-x:art4.par1'].title, 'Gramotnosť v oblasti AI')
     assert.equal(by['eu-x:art3.pt1'].text, '1. „a“ je A;')
     assert.ok(by['eu-x:art113'].text.includes('2. augusta 2026'))
-    assert.equal(by['eu-x:annexIII.c1'].label, 'Príloha III (časť 1)')
+    assert.equal(by['eu-x:annexIII'].label, 'Príloha III')
     assert.equal(text('a &amp; b'), 'a & b')
 })
 
@@ -42,7 +42,7 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     const db = openDb(join(mkdtempSync(join(tmpdir(), 'pravo-')), 't.db'))
     storeAct(db, { id: 'eu-x', title: 'X', short: 'X', version: '2026-07-27', url: 'https://u', dates: [{ date: '2027-12-02', what: 'high-risk', source: 'eu-x:art113' }] }, parseFormex(FMX, { id: 'eu-x' }))
     const t = tools(db)
-    assert.equal(t.search_law({ query: 'navod na pouzitie' }).results[0].id, 'eu-x:annexIII.c1')
+    assert.equal(t.search_law({ query: 'navod na pouzitie' }).results[0].id, 'eu-x:annexIII')
     assert.equal(t.get_provision({ id: 'eu-x:art4.par2' }).text, '2. Komisia podporuje.')
     assert.equal(t.get_article({ id: 'eu-x:art4' }).provisions.length, 2)
     assert.equal(t.get_article({ id: 'eu-x:art4' }).act_name, 'X')
@@ -52,4 +52,16 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_provision', arguments: { id: 'eu-x:art4.par1' } } }, t)
     assert.match(r.result.content[0].text, /Nie je to právne poradenstvo/)
     assert.equal((await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, t)).result.tools.length, 6)
+})
+
+test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded annexes split at numbered points', () => {
+    const grseq = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Úvod.</P><GR.SEQ LEVEL="5"><TITLE><TI><NP><NO.P>1.7.4.</NO.P><TXT>Návod na použitie</TXT></NP></TI></TITLE><P>Okrem povinností.</P><GR.SEQ LEVEL="6"><TITLE><TI><NP><NO.P>1.7.4.2.</NO.P><TXT>Obsah návodu</TXT></NP></TI></TITLE><LIST><ITEM><NP><NO.P>a)</NO.P><TXT>meno výrobcu;</TXT></NP></ITEM></LIST></GR.SEQ></GR.SEQ></CONS.ANNEX>`
+    const p = Object.fromEntries(parseFormex(grseq, { id: 'eu-m' }).map((x) => [x.id, x]))
+    assert.equal(p['eu-m:annexIII'].text, 'Úvod.')
+    assert.equal(p['eu-m:annexIII.1.7.4'].text, 'Okrem povinností.')
+    assert.equal(p['eu-m:annexIII.1.7.4.2'].label, 'Príloha III bod 1.7.4.2')
+    assert.equal(p['eu-m:annexIII.1.7.4.2'].text, 'a) meno výrobcu;')
+    assert.match(p['eu-m:annexIII.1.7.4.2'].title, /Obsah návodu/)
+    const flat = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Systémy:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT>Biometria</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>Kritická infraštruktúra</TXT></NP></ITEM></LIST></CONS.ANNEX>`
+    assert.deepEqual(parseFormex(flat, { id: 'eu-a' }).map((x) => x.id), ['eu-a:annexIII', 'eu-a:annexIII.1', 'eu-a:annexIII.2'])
 })
