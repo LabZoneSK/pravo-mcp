@@ -65,6 +65,8 @@ Konfigurácia MCP klienta (Claude Desktop, Cursor a pod.):
 { "mcpServers": { "pravo": { "command": "node", "args": ["/cesta/k/pravo-mcp/src/server.mjs"] } } }
 ```
 
+Ukážka na troch fiktívnych dokumentoch výrobcu: [`demo/`](demo/) („ktoré moje dokumenty sa menia s novým nariadením?“).
+
 Príklady otázok: *„Aké povinnosti má výrobca strojového zariadenia podľa nového nariadenia a od kedy?“*,
 *„Čo musí obsahovať návod na použitie?“*, *„Čo musí firma, ktorá používa ChatGPT, urobiť podľa AI Act?“*
 
