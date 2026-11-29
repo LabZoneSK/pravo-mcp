@@ -27,8 +27,8 @@ export const verified = (obs, text) => (obs ?? []).filter((o) => ROLES.includes(
     .map((o) => ({ role: o.role, duty: squash(o.duty).slice(0, 300), quote: squash(o.quote) }))
 
 export async function extract(p, { url = process.env.OLLAMA_URL ?? 'http://localhost:11434', model = process.env.PRAVO_MODEL ?? 'qwen3.6:35b', fetcher = fetch } = {}) {
-    const res = await fetcher(`${url}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(240000),
-        body: JSON.stringify({ model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 8192, num_predict: 900 },
+    const res = await fetcher(`${url}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(600000),
+        body: JSON.stringify({ model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 8192, num_predict: 2500 },
             messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `USTANOVENIE ${p.label} (${p.title}):\n${p.text.slice(0, 6000)}` }] }) })
     if (!res.ok) throw new Error(`ollama ${res.status}`)
     return verified(JSON.parse((await res.json()).message?.content ?? '{}').obligations, p.text)
