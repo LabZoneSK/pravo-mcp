@@ -12,7 +12,7 @@ jobs:
         with: { node-version: 22 }
       - run: mkdir -p data && curl -sL https://github.com/LabZoneSK/pravo-mcp/releases/latest/download/pravo.db.gz | gunzip > data/pravo.db
       - id: check
-        run: node --no-warnings src/check.mjs > out.txt || echo newer=1 >> "$GITHUB_OUTPUT"; cat out.txt
+        run: node --no-warnings src/check.mjs > out.txt 2>&1 || echo newer=1 >> "$GITHUB_OUTPUT"; cat out.txt
       - if: steps.check.outputs.newer == '1'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
