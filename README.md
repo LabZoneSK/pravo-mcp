@@ -9,7 +9,7 @@ in Slovak, with article- and paragraph-level citations. Runs on your machine. En
 > **Nie je to právne poradenstvo.** Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ
 > a v Zbierke zákonov SR. Každá odpoveď nesie odkaz na záväzný zdroj.
 
-## Čo obsahuje (v0.1)
+## Čo obsahuje (v0.2)
 
 | Predpis | Zdroj | Verzia |
 |---|---|---|
@@ -33,7 +33,7 @@ od 2. 8. 2028 (čl. 113 v znení 2026/1744). Nástroj `applies_from` ich vracia 
 | `get_article` | Všetky odseky článku, paragrafu alebo bodu prílohy, napr. `eu-2023-1230:art10`, `eu-2023-1230:annexIII.1.7.4` |
 | `applies_from` | Od kedy sa čo uplatňuje, voliteľne za rok |
 | `cite` | Overí citácie pred odpoveďou (neexistujúce id vráti `ok: false`) |
-| `obligations_by_role` | Povinnosti pre rolu (výrobca, dovozca, distribútor, poskytovateľ AI, nasadzujúci subjekt…), každá s doslovným úryvkom a id ustanovenia. Vyžaduje `npm run obligations` |
+| `obligations_by_role` | Povinnosti pre rolu (výrobca, dovozca, distribútor, poskytovateľ AI, nasadzujúci subjekt…), každá s doslovným úryvkom a id ustanovenia. Index z vydania ich obsahuje |
 
 Server je len na čítanie, nerobí žiadne sieťové volania a odpovedá iba z lokálneho indexu.
 
@@ -41,8 +41,18 @@ Server je len na čítanie, nerobí žiadne sieťové volania a odpovedá iba z 
 
 Potrebujete Node.js 22.13+ a `unzip`. Bez ďalších závislostí.
 
+Najrýchlejšie: hotový index z [posledného vydania](https://github.com/LabZoneSK/pravo-mcp/releases/latest)
+(texty aj povinnosti podľa rolí, overené doslovne voči textu):
+
 ```bash
 git clone https://github.com/LabZoneSK/pravo-mcp && cd pravo-mcp
+mkdir -p data && curl -L https://github.com/LabZoneSK/pravo-mcp/releases/latest/download/pravo.db.gz | gunzip > data/pravo.db
+npm test
+```
+
+Alebo si index postavte sami z oficiálnych zdrojov:
+
+```bash
 npm run build      # stiahne oficiálne texty a postaví data/pravo.db (cca 1 minúta)
 npm test
 # voliteľne: povinnosti podľa rolí lokálnym modelom (Ollama), úryvky overené doslovne voči textu
@@ -73,6 +83,6 @@ A read-only, local MCP server (stdio) over the Machinery Regulation (EU) 2023/12
 amended by 2026/1744, and three Slovak acts. Texts come from official sources (EU Publications Office Cellar in Formex,
 Slov-lex), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
 SQLite FTS5 (diacritics-insensitive). Tools: `list_acts`, `search_law`, `get_provision`, `get_article`, `applies_from`,
-`cite`. Assistants should verify every citation with `cite` before answering. Not legal advice.
+`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release. Assistants should verify every citation with `cite` before answering. Not legal advice.
 
 Built by [LabZone](https://www.labzone.tech) — AI on your documents and data, local when it must be.

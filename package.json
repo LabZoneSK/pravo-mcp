@@ -1,6 +1,6 @@
 {
   "name": "pravo-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local MCP server over EU and Slovak law for manufacturers (Machinery Regulation, AI Act, Slovak product acts), in Slovak, with article and paragraph citations.",
   "type": "module",
   "license": "MIT",
