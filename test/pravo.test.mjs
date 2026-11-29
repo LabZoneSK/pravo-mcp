@@ -8,6 +8,7 @@ import { parseFormex, text } from '../src/formex.mjs'
 import { ftsQuery, handle, resolveRole, snippet, tools } from '../src/server.mjs'
 import { extract, schema, verified } from '../src/obligations.mjs'
 import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
+import { baseCelex, newer } from '../src/check.mjs'
 
 const FMX = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><STI.ART>Vymedzenie pojmov</STI.ART><ALINEA><P>Na účely:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT><QUOT.START CODE="201E"/>a<QUOT.END CODE="201C"/> je A;</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>b</TXT></NP></ITEM><ITEM><NP><NO.P>3.</NO.P><TXT>c</TXT></NP></ITEM><ITEM><NP><NO.P>4.</NO.P><TXT>d</TXT></NP></ITEM></LIST></ALINEA></ARTICLE>
 <ARTICLE IDENTIFIER="004"><TI.ART>Článok 4</TI.ART><STI.ART>Gramotnosť v oblasti AI</STI.ART><PARAG IDENTIFIER="004.001"><NO.PARAG>1.</NO.PARAG><ALINEA>Poskytovatelia prijmú opatrenia.<NOTE>poznámka</NOTE></ALINEA></PARAG><PARAG IDENTIFIER="004.002"><NO.PARAG>2.</NO.PARAG><ALINEA>Komisia podporuje.</ALINEA></PARAG></ARTICLE>
@@ -109,4 +110,14 @@ test('obligations: only quotes found verbatim survive; the tool returns them by 
     assert.equal(resolveRole('nasadzujúci subjekt'), 'nasadzujuci_subjekt')
     assert.match(tools(db).obligations_by_role({ role: 'xyz' }).error, /poskytovatel_ai/)
     assert.equal(tools(db).obligations_by_role({ role: 'vyrobca', query: 'poplatok' }).obligations.length, 0)
+})
+
+test('version check: newer consolidation and amendments after the indexed version', () => {
+    assert.equal(baseCelex('02023R1230-20260727'), '32023R1230')
+    const cons = [{ c: 'http://x/cellar/old', celex: '02023R1230-20260529', date: '2026-05-29' }, { c: 'http://x/cellar/new', celex: '02023R1230-20270115', date: '2027-01-15' }]
+    const out = newer('2026-07-27', [...cons, { c: 'http://x/cellar/other', celex: '02020L1828-20280101', date: '2028-01-01' }], [{ celex: '32026R1744', date: '2026-07-08' }, { celex: '32027R0001', date: '2027-02-01' }], '32023R1230')
+    assert.equal(out.length, 2)
+    assert.match(out[0], /02023R1230-20270115.*cellar new/)
+    assert.match(out[1], /32027R0001/)
+    assert.deepEqual(newer('2026-07-27', cons.slice(0, 1), [], '32023R1230'), [])
 })

@@ -1,0 +1,20 @@
+name: Check for newer law versions
+on:
+  schedule: [{ cron: '0 6 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: read, issues: write }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: mkdir -p data && curl -sL https://github.com/LabZoneSK/pravo-mcp/releases/latest/download/pravo.db.gz | gunzip > data/pravo.db
+      - id: check
+        run: node --no-warnings src/check.mjs > out.txt || echo newer=1 >> "$GITHUB_OUTPUT"; cat out.txt
+      - if: steps.check.outputs.newer == '1'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh issue list --state open --search 'Newer law version in:title' --json number -q '.[0].number' | grep -q . && exit 0
+          gh issue create --title "Newer law version available" --body-file out.txt

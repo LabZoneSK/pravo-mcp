@@ -59,6 +59,9 @@ npm test
 OLLAMA_URL=http://localhost:11434 PRAVO_MODEL=qwen3.6:35b npm run obligations
 ```
 
+Novšie znenie? `npm run check` porovná index s Cellarom (posledná konsolidácia a zmeny po nej) a so Slov-lex;
+ak je niečo novšie, vypíše to a skončí kódom 1 (vhodné pre cron alebo CI).
+
 Konfigurácia MCP klienta (Claude Desktop, Cursor a pod.):
 
 ```json
@@ -85,6 +88,6 @@ A read-only, local MCP server (stdio) over the Machinery Regulation (EU) 2023/12
 amended by 2026/1744, and three Slovak acts. Texts come from official sources (EU Publications Office Cellar in Formex,
 Slov-lex), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
 SQLite FTS5 (diacritics-insensitive). Tools: `list_acts`, `search_law`, `get_provision`, `get_article`, `applies_from`,
-`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release. Assistants should verify every citation with `cite` before answering. Not legal advice.
+`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release; `npm run check` reports newer consolidations, amending acts and Slov-lex versions (exit 1). Assistants should verify every citation with `cite` before answering. Not legal advice.
 
 Built by [LabZone](https://www.labzone.tech) — AI on your documents and data, local when it must be.
