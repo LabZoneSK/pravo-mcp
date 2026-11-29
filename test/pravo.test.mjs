@@ -70,6 +70,8 @@ test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded an
     assert.deepEqual(parseFormex(untitled, { id: 'eu-u' }).map((x) => x.id), ['eu-u:annexIII.4.1.1'])
     const list = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA II</P></TI></TITLE><P>Zoznam:</P><GR.SEQ LEVEL="5"><P>1. Kryty;</P><P>2. Ochrany.</P></GR.SEQ></CONS.ANNEX>`
     assert.deepEqual(parseFormex(list, { id: 'eu-l' }).map((x) => x.id), ['eu-l:annexII', 'eu-l:annexII.1', 'eu-l:annexII.2'])
+    const defs = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><LIST>${[1, 2, 3].map((i) => `<ITEM><NP><NO.P>${i}.</NO.P><TXT>pojem ${i}</TXT></NP></ITEM>`).join('')}<ITEM><NP><NO.P>16.</NO.P><TXT>úprava si vyžaduje:</TXT><P><LIST><ITEM><NP><NO.P>a)</NO.P><TXT>kryty, alebo</TXT></NP></ITEM><ITEM><NP><NO.P>b)</NO.P><TXT>stabilitu;</TXT></NP></ITEM></LIST></P></NP></ITEM></LIST></ARTICLE>`
+    assert.match(parseFormex(defs, { id: 'eu-d' }).find((x) => x.id === 'eu-d:art3.pt16').text, /b\) ?stabilitu/)
     const flat = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Systémy:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT>Biometria</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>Kritická infraštruktúra</TXT></NP></ITEM></LIST></CONS.ANNEX>`
     assert.deepEqual(parseFormex(flat, { id: 'eu-a' }).map((x) => x.id), ['eu-a:annexIII', 'eu-a:annexIII.1', 'eu-a:annexIII.2'])
 })

@@ -17,6 +17,16 @@ export function text(xml) {
 const first = (re, s) => re.exec(s)?.[1] ?? ''
 // Pure: Formex identifier part -> citation form: "004A" -> "4a", "001" -> "1" (inserted articles/paragraphs keep their letter).
 export const ident = (s) => (s ?? '').replace(/^0+(?=\d)/, '').toLowerCase()
+// Pure: top-level <tag> blocks only, nesting-aware (a definition's own a)/b) list stays inside its point).
+const topBlocks = (tag, xml) => {
+    const out = [], re = new RegExp(`<(/?)${tag}\\b([^>]*)>`, 'g')
+    let depth = 0, start = 0, attrs = ''
+    for (const m of xml.matchAll(re)) {
+        if (!m[1]) { if (depth++ === 0) { start = m.index + m[0].length; attrs = m[2] } }
+        else if (--depth === 0) out.push({ attrs, body: xml.slice(start, m.index) })
+    }
+    return out
+}
 const blocks = (tag, xml) => [...xml.matchAll(new RegExp(`<${tag}\\b([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'g'))].map((m) => ({ attrs: m[1], body: m[2] }))
 
 // Pure: provisions of one act. act: {id}. Returns [{id, label, title, text}].
@@ -37,7 +47,7 @@ export function parseFormex(xml, act) {
             continue
         }
         // No paragraphs: the intro plus one provision per top-level numbered point, else the whole article.
-        const items = blocks('ITEM', a.body)
+        const items = topBlocks('ITEM', a.body)
         const numbered = items.map((it) => ({ no: first(/<NO\.P>\s*\(?(\d+)[.)]?\s*<\/NO\.P>/, it.body), body: it.body })).filter((x) => x.no)
         if (numbered.length > 3) {
             for (const it of numbered) out.push({ id: `${act.id}:art${n}.pt${it.no}`, label: `Čl. ${n} bod ${it.no}`, title, text: text(it.body) })
