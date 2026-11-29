@@ -84,7 +84,8 @@ export function parseFormex(xml, act) {
             const seg = x.body.slice(s, starts[i + 1] ?? x.body.length)
             const ti = first(/^<GR\.SEQ\b[^>]*>\s*<TITLE>([\s\S]*?)<\/TITLE>/, seg)
             const num = (first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)
-                || first(/(?:ČASŤ|ODDIEL|KAPITOLA)\s+([A-Z0-9]+)/i, text(ti))).replace(/\.$/, '')
+                || first(/(?:ČASŤ|ODDIEL|KAPITOLA)\s+([A-Z0-9]+)/i, text(ti))
+                || first(/^(\d+(?:\.\d+)*)\.(?!\d)/, text(seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, '')))).replace(/\.$/, '')
             const key = num.replace(/\s+/g, '').replace(/[^\p{L}\p{N}.]/gu, '') || `s${i + 1}`
             const heading = text(ti).replace(/\n/g, ' ')
             push(key, `Príloha ${roman} ${/^[A-Z]$/.test(num) ? 'časť' : 'bod'} ${num || i + 1}`, `${annexTitle}: ${heading}`.slice(0, 300), seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, ''))

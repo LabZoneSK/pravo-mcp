@@ -64,6 +64,8 @@ test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded an
     assert.equal(p['eu-m:annexIII.1.7.4.2'].label, 'Príloha III bod 1.7.4.2')
     assert.equal(p['eu-m:annexIII.1.7.4.2'].text, 'a) meno výrobcu;')
     assert.match(p['eu-m:annexIII.1.7.4.2'].title, /Obsah návodu/)
+    const untitled = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><GR.SEQ LEVEL="5"><NP><NO.P>4.1.1.</NO.P><TXT>Na účely oddielu 4.1.</TXT></NP></GR.SEQ></CONS.ANNEX>`
+    assert.deepEqual(parseFormex(untitled, { id: 'eu-u' }).map((x) => x.id), ['eu-u:annexIII.4.1.1'])
     const flat = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Systémy:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT>Biometria</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>Kritická infraštruktúra</TXT></NP></ITEM></LIST></CONS.ANNEX>`
     assert.deepEqual(parseFormex(flat, { id: 'eu-a' }).map((x) => x.id), ['eu-a:annexIII', 'eu-a:annexIII.1', 'eu-a:annexIII.2'])
 })
