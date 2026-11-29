@@ -19,7 +19,7 @@ const TOOLS = [
     { name: 'applies_from', description: 'Od kedy sa čo uplatňuje: dátumy z ustanovení o účinnosti, s id ustanovenia ako zdrojom. Voliteľne len dátumy v danom roku.',
         inputSchema: { type: 'object', properties: { act: { type: 'string' }, year: { type: 'integer' } } } },
     { name: 'obligations_by_role', description: `Povinnosti podľa roly, vopred vyťažené lokálnym modelom; každá s doslovným úryvkom a id ustanovenia (overte cez get_provision). Roly: ${ROLES.join(', ')}.`,
-        inputSchema: { type: 'object', properties: { role: { type: 'string', enum: ROLES }, act: { type: 'string' }, query: { type: 'string', description: 'zúženie podľa slov v povinnosti alebo úryvku' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['role'] } },
+        inputSchema: { type: 'object', properties: { role: { type: 'string', description: `jedna z: ${ROLES.join(', ')}` }, act: { type: 'string' }, query: { type: 'string', description: 'zúženie podľa slov v povinnosti alebo úryvku' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['role'] } },
     { name: 'cite', description: 'Overí citácie pred odpoveďou: pre každé id vráti, či existuje, jeho označenie a začiatok znenia. Necitujte id, ktoré tu neprejde.',
         inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['ids'] } },
 ]
@@ -34,6 +34,14 @@ export function snippet(text, query, width = 240) {
     while (from > 0 && /\S/.test(text[from - 1])) from -= 1
     while (to < text.length && /\S/.test(text[to])) to += 1
     return `${from > 0 ? '… ' : ''}${text.slice(from, to).replace(/\s+/g, ' ').trim()}${to < text.length ? ' …' : ''}`
+}
+
+// Pure: role id from free input ("výrobca", "Poskytovateľ", "provider"), or null.
+const ALIASES = { manufacturer: 'vyrobca', importer: 'dovozca', provider: 'poskytovatel_ai', deployer: 'nasadzujuci_subjekt', authority: 'organ', notified: 'notifikovana_osoba', representative: 'splnomocneny_zastupca', operator: 'hospodarsky_subjekt' }
+export function resolveRole(input) {
+    const n = fold(input ?? '').replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '')
+    if (!n) return null
+    return ROLES.find((r) => r === n) ?? ALIASES[n.split('_')[0]] ?? ROLES.find((r) => r.startsWith(n.slice(0, 6)) || fold(ROLE_NAMES[r]).startsWith(n.replace(/_/g, ' '))) ?? null
 }
 
 // Pure-ish: FTS5 query from free text (each term >= 3 chars quoted; OR, ranked by bm25).
@@ -54,7 +62,9 @@ export function tools(db) {
         },
         get_provision: ({ id }) => {
             const r = db.prepare('SELECT * FROM provisions WHERE id = ?').get(id)
-            return r ? { ...r, ...src(r) } : { error: `Ustanovenie ${id} nie je v indexe. Použite search_law.` }
+            if (r) return { ...r, ...src(r) }
+            const parts = db.prepare("SELECT id FROM provisions WHERE id LIKE ? ESCAPE '\\' ORDER BY rowid LIMIT 30").all(`${(id ?? '').replace(/[%_\\]/g, '\\$&')}.%`).map((x) => x.id)
+            return { error: parts.length ? `${id} sa delí na časti; celé cez get_article, alebo jednotlivo: ${parts.join(', ')}` : `Ustanovenie ${id} nie je v indexe. Použite search_law.` }
         },
         get_article: ({ id }) => {
             const rows = db.prepare("SELECT * FROM provisions WHERE id = ? OR id LIKE ? ESCAPE '\\' ORDER BY rowid").all(id, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
@@ -65,7 +75,9 @@ export function tools(db) {
             return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.id, short: a.short, ...d })))
                 .filter((d) => !year || d.date.startsWith(String(year))).sort((x, y) => x.date.localeCompare(y.date)) }
         },
-        obligations_by_role: ({ role, act, query, limit = 25 }) => {
+        obligations_by_role: ({ role: input, act, query, limit = 25 }) => {
+            const role = resolveRole(input)
+            if (!role) return { error: `Neznáma rola „${input}“. Roly: ${ROLES.map((r) => `${r} (${ROLE_NAMES[r]})`).join('; ')}` }
             if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'obligations'").get()) return { error: 'Povinnosti ešte nie sú vyťažené: spustite npm run obligations (lokálny Ollama).' }
             const terms = (query?.match(/[\p{L}\p{N}]{3,}/gu) ?? []).map(fold)
             const rows = db.prepare(`SELECT o.provision_id AS id, o.act, o.duty, o.quote, p.label, p.title FROM obligations o JOIN provisions p ON p.id = o.provision_id
@@ -76,7 +88,9 @@ export function tools(db) {
         },
         cite: ({ ids = [] }) => ({ citations: ids.slice(0, 30).map((id) => {
             const r = db.prepare('SELECT id, act, label, text FROM provisions WHERE id = ?').get(id)
-            return r ? { id, ok: true, label: r.label, start: r.text.slice(0, 200), ...src(r) } : { id, ok: false }
+            if (r) return { id, ok: true, label: r.label, start: r.text.slice(0, 200), ...src(r) }
+            const kids = db.prepare("SELECT id, act, label FROM provisions WHERE id LIKE ? ESCAPE '\\' ORDER BY rowid").all(`${id.replace(/[%_\\]/g, '\\$&')}.%`)
+            return kids.length ? { id, ok: true, label: kids[0].label.replace(/\s+(ods\.|bod|písm\.|\().*$/, ''), parts: kids.length, ...src(kids[0]) } : { id, ok: false }
         }) }),
     }
 }
@@ -85,7 +99,7 @@ export function tools(db) {
 export async function handle(msg, impl) {
     const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result })
     if (msg.method === 'initialize') return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
-        serverInfo: { name: 'pravo-mcp', version: '0.1.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER}` })
+        serverInfo: { name: 'pravo-mcp', version: '0.2.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER}` })
     if (msg.method === 'tools/list') return reply({ tools: TOOLS })
     if (msg.method === 'ping') return reply({})
     if (msg.method === 'tools/call') {

@@ -21,8 +21,14 @@ Overené nástrojmi `get_provision` a `cite` nad indexom v0.2.0. Nie je to práv
 | 02 | Návod musí byť v jazyku, ktorý určí členský štát; „slovenský preklad kapitol 1–4 na vyžiadanie“ nepokrýva celý návod. Výnimka iba pre návod na údržbu pre špecializovaný personál | `eu-2023-1230:art10.par7`, `eu-2023-1230:annexIII.1.7.4` |
 | 03 Kamerový systém | Bezpečnostná funkcia so samovyvíjajúcim sa správaním (strojové učenie, mesačné dotrénovanie) je kategória **prílohy I časti A bod 6** (bod 5, ak by sa predával samostatne) | `eu-2023-1230:annexI.A` |
 | 03 | Ovládací systém sa nesmie meniť nekontrolovane ani počas učenia; rozhodnutia týkajúce sa bezpečnosti sa musia dať zaznamenať a údaje uchovať jeden rok. „Nová verzia modelu sa nasadí bez zásahu výrobcu“ treba posúdiť proti týmto požiadavkám | `eu-2023-1230:annexIII.1.2.1` |
-| 03 | Systém AI ako bezpečnostný komponent výrobku, ktorý podlieha posúdeniu treťou stranou podľa predpisu z prílohy I AI Act (strojové zariadenia), je **vysokorizikový**; povinnosti pre tieto systémy sa uplatňujú od **2. 8. 2028** | `eu-2024-1689:art6.par1`, `eu-2024-1689:annexI.A`, `eu-2024-1689:art113` |
-| 03 | Výrobca linky je pre tento systém poskytovateľom AI: povinnosti poskytovateľa vysokorizikového systému | `eu-2024-1689:art16` (`obligations_by_role` → `poskytovatel_ai`) |
+| 03 | AI Act: kamerový systém je bezpečnostný komponent výrobku, ktorý podlieha posúdeniu treťou stranou, teda **vysokorizikový systém AI**. Nariadenie 2023/1230 je však v prílohe I **oddiele B** AI Act (po zmene 2026/1744), takže z AI Act sa naň uplatňuje len čl. 6 ods. 1, čl. 60a a čl. 102 až 112, **nie** povinnosti poskytovateľa (čl. 16 a ďalšie) | `eu-2024-1689:art6.par1`, `eu-2024-1689:annexI.B`, `eu-2024-1689:art2.par2` |
+| 03 | Požiadavky na AI prídu cez nariadenie o strojových zariadeniach: Komisia doplní prílohu III delegovanými aktmi (s ohľadom na čl. 17, 19, 72, 73 AI Act), ktoré sa uplatňujú **najneskôr od 2. 8. 2028**. Pre uvedenie na trh vo februári 2027 AI Act dokumenty priamo nemení; plán ďalších verzií SafeZone s tým má rátať | `eu-2023-1230:art8`, `eu-2024-1689:art113` |
+| 03 | Ak sa bezpečnostná funkcia po uvedení na trh mení nekontrolovane, môže ísť o podstatnú úpravu strojového zariadenia | `eu-2023-1230:art3.pt16` |
 
-Čo index **nevie**: ktorý predpis určuje pre SR jazyk návodu (nie je medzi piatimi predpismi v indexe) a či konkrétny
-model spĺňa požiadavky. To posúdi notifikovaná osoba a právnik.
+Čo index **nevie**: ktorý predpis určuje pre SR jazyk návodu podľa nariadenia, či sú použité normy harmonizované
+k nariadeniu 2023/1230, kedy sa nahradí NV 436/2008, a či konkrétny model spĺňa požiadavky. To posúdi notifikovaná
+osoba a právnik.
+
+*Prvá verzia tejto ukážky tvrdila, že na kamerový systém sa uplatnia povinnosti poskytovateľa podľa čl. 16 AI Act.
+Slepý test (asistent bez prístupu k tejto tabuľke) to opravil cez čl. 2 ods. 2 a prílohu I oddiel B. Preto: vždy
+overiť id nástrojom `cite` a čítať celé ustanovenie, nielen úryvok.*

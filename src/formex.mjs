@@ -68,27 +68,35 @@ export function parseFormex(xml, act) {
             flush()
         }
         const bodyStart = x.body.indexOf('</TITLE>') + 8
-        if (!starts.length) {
-            // No heading groups (e.g. AI Act Annex III): split the text at top-level numbered lines "1.", "2.", …
+        // Split text at top-level numbered lines "1.", "2.", … (AI Act Annex III, untitled lists such as Annex II).
+        const numbered = (body, title) => {
             const sections = [{ num: '', lines: [] }]
-            for (const l of text(x.body.slice(bodyStart)).split('\n')) {
-                const m = /^(\d+)\.\s/.exec(l)
+            for (const l of text(body).split('\n')) {
+                const m = /^(\d+)\.\s?(?!\d)/.exec(l)
                 if (m && Number(m[1]) === (Number(sections.at(-1).num) || 0) + 1) sections.push({ num: m[1], lines: [] })
                 sections.at(-1).lines.push(l)
             }
-            for (const s of sections) push(s.num, s.num ? `Príloha ${roman} bod ${s.num}` : `Príloha ${roman}`, annexTitle, s.lines.join('\n'))
-            continue
+            for (const s of sections) push(s.num, s.num ? `Príloha ${roman} bod ${s.num}` : `Príloha ${roman}`, title, s.lines.join('\n'))
+            return sections.length
         }
+        if (!starts.length) { numbered(x.body.slice(bodyStart), annexTitle); continue }
         push('', `Príloha ${roman}`, annexTitle, x.body.slice(bodyStart, starts[0] ?? x.body.length))
         starts.forEach((s, i) => {
             const seg = x.body.slice(s, starts[i + 1] ?? x.body.length)
             const ti = first(/^<GR\.SEQ\b[^>]*>\s*<TITLE>([\s\S]*?)<\/TITLE>/, seg)
-            const num = (first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)
+            const body = seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, '')
+            const tnum = first(/<NO\.P>\s*([^<]+?)\s*<\/NO\.P>/, ti) || first(/<NO\.GR\.SEQ>\s*([^<]+?)\s*<\/NO\.GR\.SEQ>/, ti)
                 || first(/(?:ČASŤ|ODDIEL|KAPITOLA)\s+([A-Z0-9]+)/i, text(ti))
-                || first(/^(\d+(?:\.\d+)*)\.(?!\d)/, text(seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, '')))).replace(/\.$/, '')
+            // A heading without a number over a list "1. … 2. …" (Annex II): one provision per point.
+            if (!tnum && ['1', '2'].every((n) => text(body).split('\n').some((l) => new RegExp(`^${n}\\.\\s?(?!\\d)`).test(l)))) {
+                const intro = text(ti).replace(/\n/g, ' ')
+                numbered(body, intro ? `${annexTitle}: ${intro}`.slice(0, 300) : annexTitle); return
+            }
+            // No heading number: take the number the text starts with ("4.1.1. Na účely …").
+            const num = (tnum || first(/^(\d+(?:\.\d+)*)\.(?!\d)/, text(body))).replace(/\.$/, '')
             const key = num.replace(/\s+/g, '').replace(/[^\p{L}\p{N}.]/gu, '') || `s${i + 1}`
             const heading = text(ti).replace(/\n/g, ' ')
-            push(key, `Príloha ${roman} ${/^[A-Z]$/.test(num) ? 'časť' : 'bod'} ${num || i + 1}`, `${annexTitle}: ${heading}`.slice(0, 300), seg.replace(/^<GR\.SEQ\b[^>]*>\s*<TITLE>[\s\S]*?<\/TITLE>/, ''))
+            push(key, num ? `Príloha ${roman} ${/^[A-Z]$/.test(num) ? "časť" : "bod"} ${num}` : `Príloha ${roman}`, `${annexTitle}: ${heading}`.slice(0, 300), body)
         })
     }
     return out

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { openDb, storeAct } from '../src/db.mjs'
 import { parseFormex, text } from '../src/formex.mjs'
-import { ftsQuery, handle, snippet, tools } from '../src/server.mjs'
+import { ftsQuery, handle, resolveRole, snippet, tools } from '../src/server.mjs'
 import { extract, schema, verified } from '../src/obligations.mjs'
 import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
 
@@ -48,7 +48,9 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     assert.equal(t.get_article({ id: 'eu-x:art4' }).provisions.length, 2)
     assert.equal(t.get_article({ id: 'eu-x:art4' }).act_name, 'X')
     assert.deepEqual(t.applies_from({ year: 2027 }).dates.map((d) => d.date), ['2027-12-02'])
-    assert.deepEqual(t.cite({ ids: ['eu-x:art4.par1', 'eu-x:art9'] }).citations.map((c) => c.ok), [true, false])
+    assert.match(t.get_provision({ id: 'eu-x:art4' }).error, /eu-x:art4\.par1, eu-x:art4\.par2/)
+    assert.deepEqual(t.cite({ ids: ['eu-x:art4.par1', 'eu-x:art9', 'eu-x:art4'] }).citations.map((c) => c.ok), [true, false, true])
+    assert.equal(t.cite({ ids: ['eu-x:art4'] }).citations[0].label, 'Čl. 4')
     assert.equal(ftsQuery('a "x" návod'), '"návod"')
     const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_provision', arguments: { id: 'eu-x:art4.par1' } } }, t)
     assert.match(r.result.content[0].text, /Nie je to právne poradenstvo/)
@@ -66,6 +68,8 @@ test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded an
     assert.match(p['eu-m:annexIII.1.7.4.2'].title, /Obsah návodu/)
     const untitled = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><GR.SEQ LEVEL="5"><NP><NO.P>4.1.1.</NO.P><TXT>Na účely oddielu 4.1.</TXT></NP></GR.SEQ></CONS.ANNEX>`
     assert.deepEqual(parseFormex(untitled, { id: 'eu-u' }).map((x) => x.id), ['eu-u:annexIII.4.1.1'])
+    const list = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA II</P></TI></TITLE><P>Zoznam:</P><GR.SEQ LEVEL="5"><P>1. Kryty;</P><P>2. Ochrany.</P></GR.SEQ></CONS.ANNEX>`
+    assert.deepEqual(parseFormex(list, { id: 'eu-l' }).map((x) => x.id), ['eu-l:annexII', 'eu-l:annexII.1', 'eu-l:annexII.2'])
     const flat = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Systémy:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT>Biometria</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>Kritická infraštruktúra</TXT></NP></ITEM></LIST></CONS.ANNEX>`
     assert.deepEqual(parseFormex(flat, { id: 'eu-a' }).map((x) => x.id), ['eu-a:annexIII', 'eu-a:annexIII.1', 'eu-a:annexIII.2'])
 })
@@ -98,5 +102,9 @@ test('obligations: only quotes found verbatim survive; the tool returns them by 
     const r = tools(db).obligations_by_role({ role: 'vyrobca', query: 'navod' })
     assert.equal(r.obligations[0].id, 'eu-z:art10.par7')
     assert.equal(r.obligations[0].label, 'Čl. 10 ods. 7')
+    assert.equal(tools(db).obligations_by_role({ role: 'Výrobca' }).obligations.length, 1)
+    assert.equal(resolveRole('provider'), 'poskytovatel_ai')
+    assert.equal(resolveRole('nasadzujúci subjekt'), 'nasadzujuci_subjekt')
+    assert.match(tools(db).obligations_by_role({ role: 'xyz' }).error, /poskytovatel_ai/)
     assert.equal(tools(db).obligations_by_role({ role: 'vyrobca', query: 'poplatok' }).obligations.length, 0)
 })

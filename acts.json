@@ -10,14 +10,34 @@
     "url": "https://eur-lex.europa.eu/legal-content/SK/TXT/?uri=CELEX:02023R1230-20260727",
     "dates": [
       {
+        "date": "2023-07-19",
+        "what": "Čl. 6 ods. 7, čl. 48 a 52",
+        "source": "eu-2023-1230:art54"
+      },
+      {
+        "date": "2024-01-20",
+        "what": "Čl. 26 až 42 (notifikované osoby)",
+        "source": "eu-2023-1230:art54"
+      },
+      {
+        "date": "2024-07-20",
+        "what": "Čl. 6 ods. 2 až 6, 8 a 11, čl. 47 a čl. 53 ods. 3",
+        "source": "eu-2023-1230:art54"
+      },
+      {
         "date": "2026-10-20",
         "what": "Čl. 50 ods. 1",
         "source": "eu-2023-1230:art54"
       },
       {
         "date": "2027-01-20",
-        "what": "Nariadenie sa uplatňuje (ostatné ustanovenia); skoršie dátumy pre čl. 6, 26 až 42, 47, 48, 52, 53 pozri čl. 54",
+        "what": "Nariadenie sa uplatňuje (ostatné ustanovenia)",
         "source": "eu-2023-1230:art54"
+      },
+      {
+        "date": "2027-01-20",
+        "what": "Smernica 2006/42/ES sa zrušuje; výrobky uvedené na trh podľa nej pred týmto dátumom sa smú ďalej sprístupňovať",
+        "source": "eu-2023-1230:art51.par2"
       }
     ]
   },
