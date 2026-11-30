@@ -49,10 +49,17 @@ export const ftsQuery = (q) => (q.match(/[\p{L}\p{N}]{3,}/gu) ?? []).slice(0, 12
 
 export function tools(db) {
     const actRow = (id) => db.prepare('SELECT * FROM acts WHERE id = ?').get(id)
+    // Act id from "eu-2023-1230", "2023/1230", "(EÚ) 2023/1230", "56/2018 Z. z.": exact id, else same number pair.
+    const ids = () => db.prepare('SELECT id FROM acts ORDER BY id').all().map((a) => a.id)
+    const nums = (s) => (String(s).match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b).join()
+    const actId = (input) => ids().find((id) => id === input) ?? ids().find((id) => nums(id) && nums(id) === nums(input))
+    const badAct = (input) => ({ error: `Neznámy predpis „${input}“. Predpisy: ${ids().join(', ')}` })
     const src = (r) => { const a = actRow(r.act); return { act_name: a?.short, version: a?.version, url: a?.url, binding_url: a?.binding_url } }
     return {
         list_acts: () => db.prepare('SELECT id, title, version, url, binding_url, dates FROM acts ORDER BY id').all().map((a) => ({ ...a, dates: JSON.parse(a.dates) })),
-        search_law: ({ query, act, limit = 8 }) => {
+        search_law: ({ query, act: input, limit = 8 }) => {
+            const act = input && actId(input)
+            if (input && !act) return badAct(input)
             const q = ftsQuery(query ?? '')
             if (!q) return { results: [], note: 'Zadajte aspoň jedno slovo s 3 a viac znakmi.' }
             const rows = db.prepare(`SELECT p.id, p.act, p.label, p.title, p.text
@@ -70,12 +77,16 @@ export function tools(db) {
             const rows = db.prepare("SELECT * FROM provisions WHERE id = ? OR id LIKE ? ESCAPE '\\' ORDER BY rowid").all(id, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
             return rows.length ? { id, provisions: rows.map((r) => ({ id: r.id, label: r.label, title: r.title, text: r.text })), ...src(rows[0]) } : { error: `${id} nie je v indexe.` }
         },
-        applies_from: ({ act, year } = {}) => {
+        applies_from: ({ act: input, year } = {}) => {
+            const act = input && actId(input)
+            if (input && !act) return badAct(input)
             const acts = db.prepare('SELECT id, short, dates FROM acts').all().filter((a) => !act || a.id === act)
             return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.id, short: a.short, ...d })))
                 .filter((d) => !year || d.date.startsWith(String(year))).sort((x, y) => x.date.localeCompare(y.date)) }
         },
-        obligations_by_role: ({ role: input, act, query, limit = 25 }) => {
+        obligations_by_role: ({ role: input, act: actIn, query, limit = 25 }) => {
+            const act = actIn && actId(actIn)
+            if (actIn && !act) return badAct(actIn)
             const role = resolveRole(input)
             if (!role) return { error: `Neznáma rola „${input}“. Roly: ${ROLES.map((r) => `${r} (${ROLE_NAMES[r]})`).join('; ')}` }
             if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'obligations'").get()) return { error: 'Povinnosti ešte nie sú vyťažené: spustite npm run obligations (lokálny Ollama).' }

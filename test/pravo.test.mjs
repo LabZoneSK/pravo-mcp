@@ -9,6 +9,7 @@ import { ftsQuery, handle, resolveRole, snippet, tools } from '../src/server.mjs
 import { extract, schema, verified } from '../src/obligations.mjs'
 import { latestVersion, parseSlovlex } from '../src/slovlex.mjs'
 import { baseCelex, newer } from '../src/check.mjs'
+import { items } from '../src/checklist.mjs'
 
 const FMX = `<ARTICLE IDENTIFIER="003"><TI.ART>Článok 3</TI.ART><STI.ART>Vymedzenie pojmov</STI.ART><ALINEA><P>Na účely:</P><LIST><ITEM><NP><NO.P>1.</NO.P><TXT><QUOT.START CODE="201E"/>a<QUOT.END CODE="201C"/> je A;</TXT></NP></ITEM><ITEM><NP><NO.P>2.</NO.P><TXT>b</TXT></NP></ITEM><ITEM><NP><NO.P>3.</NO.P><TXT>c</TXT></NP></ITEM><ITEM><NP><NO.P>4.</NO.P><TXT>d</TXT></NP></ITEM></LIST></ALINEA></ARTICLE>
 <ARTICLE IDENTIFIER="004"><TI.ART>Článok 4</TI.ART><STI.ART>Gramotnosť v oblasti AI</STI.ART><PARAG IDENTIFIER="004.001"><NO.PARAG>1.</NO.PARAG><ALINEA>Poskytovatelia prijmú opatrenia.<NOTE>poznámka</NOTE></ALINEA></PARAG><PARAG IDENTIFIER="004.002"><NO.PARAG>2.</NO.PARAG><ALINEA>Komisia podporuje.</ALINEA></PARAG></ARTICLE>
@@ -49,6 +50,8 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     assert.equal(t.get_article({ id: 'eu-x:art4' }).provisions.length, 2)
     assert.equal(t.get_article({ id: 'eu-x:art4' }).act_name, 'X')
     assert.deepEqual(t.applies_from({ year: 2027 }).dates.map((d) => d.date), ['2027-12-02'])
+    assert.match(t.applies_from({ act: '2023/1230' }).error, /Neznámy predpis.*eu-x/)
+    assert.equal(t.search_law({ query: 'navod', act: 'eu-x' }).results.length, 1)
     assert.match(t.get_provision({ id: 'eu-x:art4' }).error, /eu-x:art4\.par1, eu-x:art4\.par2/)
     assert.deepEqual(t.cite({ ids: ['eu-x:art4.par1', 'eu-x:art9', 'eu-x:art4'] }).citations.map((c) => c.ok), [true, false, true])
     assert.equal(t.cite({ ids: ['eu-x:art4'] }).citations[0].label, 'Čl. 4')
@@ -120,4 +123,11 @@ test('version check: newer consolidation and amendments after the indexed versio
     assert.match(out[0], /02023R1230-20270115.*cellar new/)
     assert.match(out[1], /32027R0001/)
     assert.deepEqual(newer('2026-07-27', cons.slice(0, 1), [], '32023R1230'), [])
+})
+
+test('checklist: lettered items in sequence; roman sub-items and continuations stay; a later numbered point ends the list', () => {
+    const r = items('1. Úvod:\na) prvé;\nb) druhé vrátane:\ni) pod;\nii) pod;\nh) nie v poradí\nc) tretie;\n2. Iný bod.\nd) nepatrí')
+    assert.deepEqual(r.map((x) => x.item), ['a', 'b', 'c'])
+    assert.equal(r[1].text, 'b) druhé vrátane:\ni) pod;\nii) pod;\nh) nie v poradí')
+    assert.deepEqual(items('Obsahuje:\n1. A\n2. B\n4. C').map((x) => x.text), ['1. A', '2. B\n4. C'])
 })

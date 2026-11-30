@@ -10,7 +10,7 @@ export const ROLES = ['vyrobca', 'splnomocneny_zastupca', 'dovozca', 'distributo
 export const ROLE_NAMES = { vyrobca: 'výrobca', splnomocneny_zastupca: 'splnomocnený zástupca', dovozca: 'dovozca', distributor: 'distribútor', hospodarsky_subjekt: 'hospodársky subjekt (výrobca, splnomocnený zástupca, dovozca alebo distribútor)',
     poskytovatel_ai: 'poskytovateľ systému AI', nasadzujuci_subjekt: 'nasadzujúci subjekt (používateľ AI vo firme)', notifikovana_osoba: 'notifikovaná osoba',
     organ: 'orgán (členský štát, orgán dohľadu, Komisia)' }
-export const DUTY = /\b(musí|musia|zabezpečí|zabezpečia|zabezpečuje|povinn|uchová|uchovávajú|poskytne|poskytnú|vypracuje|vypracujú|prijme|prijmú|označí|označia|umiestni|informuje|informujú|oznámi|overí|overia|vedie|vedú|sprístupní|nesmie|nesmú)/i
+export const DUTY = /\b(musí|musia|zabezpečí|zabezpečia|zabezpečuje|povinn|uchová|uchovávajú|poskytne|poskytnú|vypracuje|vypracujú|prijme|prijmú|označí|označia|umiestni|informuje|informujú|oznámi|overí|overia|vedie|vedú|sprístupní|nesmie|nesmú|obsahuj|zahŕňa|uvedie|uvedú)/i
 
 const SYSTEM = `Si právnik. Z jedného ustanovenia právneho predpisu vypíš povinnosti: kto (rola) musí čo urobiť.
 Roly: ${ROLES.map((r) => `${r} = ${ROLE_NAMES[r]}`).join('; ')}.
@@ -28,7 +28,7 @@ export const verified = (obs, text) => (obs ?? []).filter((o) => ROLES.includes(
 
 export async function extract(p, { url = process.env.OLLAMA_URL ?? 'http://localhost:11434', model = process.env.PRAVO_MODEL ?? 'qwen3.6:35b', fetcher = fetch } = {}) {
     const res = await fetcher(`${url}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(600000),
-        body: JSON.stringify({ model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 8192, num_predict: 2500 },
+        body: JSON.stringify({ model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 16384, num_predict: 8000 },
             messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `USTANOVENIE ${p.label} (${p.title}):\n${p.text.slice(0, 6000)}` }] }) })
     if (!res.ok) throw new Error(`ollama ${res.status}`)
     return verified(JSON.parse((await res.json()).message?.content ?? '{}').obligations, p.text)
