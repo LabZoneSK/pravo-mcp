@@ -10,7 +10,7 @@ export const ROLES = ['vyrobca', 'splnomocneny_zastupca', 'dovozca', 'distributo
 export const ROLE_NAMES = { vyrobca: 'výrobca', splnomocneny_zastupca: 'splnomocnený zástupca', dovozca: 'dovozca', distributor: 'distribútor', hospodarsky_subjekt: 'hospodársky subjekt (výrobca, splnomocnený zástupca, dovozca alebo distribútor)',
     poskytovatel_ai: 'poskytovateľ systému AI', nasadzujuci_subjekt: 'nasadzujúci subjekt (používateľ AI vo firme)', notifikovana_osoba: 'notifikovaná osoba',
     organ: 'orgán (členský štát, orgán dohľadu, Komisia)' }
-export const DUTY = /\b(musí|musia|zabezpečí|zabezpečia|zabezpečuje|povinn|uchová|uchovávajú|poskytne|poskytnú|vypracuje|vypracujú|prijme|prijmú|označí|označia|umiestni|informuje|informujú|oznámi|overí|overia|vedie|vedú|sprístupní|nesmie|nesmú)/i
+export const DUTY = /\b(musí|musia|zabezpečí|zabezpečia|zabezpečuje|povinn|uchová|uchovávajú|poskytne|poskytnú|vypracuje|vypracujú|prijme|prijmú|označí|označia|umiestni|informuje|informujú|oznámi|overí|overia|vedie|vedú|sprístupní|nesmie|nesmú|obsahuj|zahŕňa|uvedie|uvedú)/i
 
 const SYSTEM = `Si právnik. Z jedného ustanovenia právneho predpisu vypíš povinnosti: kto (rola) musí čo urobiť.
 Roly: ${ROLES.map((r) => `${r} = ${ROLE_NAMES[r]}`).join('; ')}.

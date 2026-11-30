@@ -12,6 +12,7 @@
     "start": "node --no-warnings src/server.mjs",
     "check": "node --no-warnings src/check.mjs",
     "obligations": "node --no-warnings src/obligations.mjs",
+    "checklist": "node --no-warnings src/checklist.mjs",
     "test": "node --no-warnings --test"
   }
 }
