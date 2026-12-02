@@ -1,5 +1,7 @@
 # pravo-mcp
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/labzonesk-pravo-mcp-nqsn79?v=3eceeb543caa14e486e1eb21b16553ca)](https://m8ven.ai/mcp/labzonesk-pravo-mcp-nqsn79?s=readme)
+
 Lokálny MCP server nad európskym a slovenským právom pre výrobcov: nariadenie o strojových zariadeniach, AI Act
 a súvisiace slovenské predpisy. Po slovensky, s citáciou článku a odseku. Beží na vašom počítači, bez cloudu.
 
