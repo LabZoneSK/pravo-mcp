@@ -62,6 +62,22 @@ test('MCP tools: search without diacritics, get, article, dates by year, cite ch
     assert.match(t.obligations_by_role({ role: 'vyrobca' }).error, /npm run obligations/)
 })
 
+test('every registered tool declares all four MCP annotation hints', async () => {
+    const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    const hints = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']
+    assert.equal(result.tools.length, 7)
+    for (const tool of result.tools) {
+        assert.equal(typeof tool.title, 'string', tool.name)
+        assert.ok(tool.title.length > 0, tool.name)
+        assert.equal(tool.annotations.title, tool.title, tool.name)
+        for (const hint of hints) assert.equal(typeof tool.annotations[hint], 'boolean', `${tool.name} ${hint}`)
+        assert.equal(tool.annotations.readOnlyHint, true, tool.name)
+        assert.equal(tool.annotations.destructiveHint, false, tool.name)
+        assert.equal(tool.annotations.idempotentHint, true, tool.name)
+        assert.equal(tool.annotations.openWorldHint, false, tool.name)
+    }
+})
+
 test('annexes: heading groups become section ids (annexIII.1.7.4.2), unheaded annexes split at numbered points', () => {
     const grseq = `<CONS.ANNEX><TITLE><TI><P>PRÍLOHA III</P></TI></TITLE><P>Úvod.</P><GR.SEQ LEVEL="5"><TITLE><TI><NP><NO.P>1.7.4.</NO.P><TXT>Návod na použitie</TXT></NP></TI></TITLE><P>Okrem povinností.</P><GR.SEQ LEVEL="6"><TITLE><TI><NP><NO.P>1.7.4.2.</NO.P><TXT>Obsah návodu</TXT></NP></TI></TITLE><LIST><ITEM><NP><NO.P>a)</NO.P><TXT>meno výrobcu;</TXT></NP></ITEM></LIST></GR.SEQ></GR.SEQ></CONS.ANNEX>`
     const p = Object.fromEntries(parseFormex(grseq, { id: 'eu-m' }).map((x) => [x.id, x]))
