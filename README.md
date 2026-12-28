@@ -120,7 +120,7 @@ Ukážka s vymyslenou zmluvou a faktami z CRM: [`demo/crm-zmluva.md`](demo/crm-z
 
 ## Inštalácia
 
-Potrebujete Node.js 22.13+ a `unzip`. Bez ďalších závislostí.
+Potrebujete Node.js 22.13+ a `unzip`. Lokálny server (stdio) nemá ďalšie závislosti; HTTP server a testy potrebujú `npm ci`.
 
 Najrýchlejšie: hotový index z [posledného vydania](https://github.com/LabZoneSK/pravo-mcp/releases/latest)
 (texty aj povinnosti podľa rolí, overené doslovne voči textu):
@@ -128,14 +128,14 @@ Najrýchlejšie: hotový index z [posledného vydania](https://github.com/LabZon
 ```bash
 git clone https://github.com/LabZoneSK/pravo-mcp && cd pravo-mcp
 mkdir -p data && curl -L https://github.com/LabZoneSK/pravo-mcp/releases/latest/download/pravo.db.gz | gunzip > data/pravo.db
-npm test
+npm ci && npm test
 ```
 
 Alebo si index postavte sami z oficiálnych zdrojov:
 
 ```bash
 npm run build      # stiahne oficiálne texty a postaví data/pravo.db (cca 1 minúta)
-npm test
+npm ci && npm test
 # voliteľne: povinnosti podľa rolí lokálnym modelom (Ollama), úryvky overené doslovne voči textu
 OLLAMA_URL=http://localhost:11434 PRAVO_MODEL=qwen3.6:35b npm run obligations
 ```
@@ -162,6 +162,25 @@ Konfigurácia MCP klienta (Claude Desktop, Cursor a pod.):
 { "mcpServers": { "pravo": { "command": "node", "args": ["/cesta/k/pravo-mcp/src/server.mjs"] } } }
 ```
 
+### Cez HTTP
+
+`npm run start:http` spustí ten istý server cez MCP Streamable HTTP (Hono) na `http://127.0.0.1:3000/mcp`; stav je na `/health`.
+
+| Premenná | Význam |
+|---|---|
+| `HOST`, `PORT` | predvolene `127.0.0.1` a `3000` |
+| `PRAVO_TOKEN` | nepovinné; klient potom posiela `Authorization: Bearer <token>` |
+
+`docker build -t pravo-mcp .` stiahne predpisy, prejde zmrazené prípady a index uloží do obrazu; čerstvé texty dá nový build bez cache.
+Beží za reverznou proxy s HTTPS. Otázky idú na server, kde beží, preto do nich pri cudzom serveri nedávajte interné údaje.
+
+```json
+{ "mcpServers": { "pravo": { "type": "http", "url": "https://vas-server.example/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+Server odpovedá jedným JSON na požiadavku, bez relácií a SSE, vo verziách protokolu 2024-11-05 až 2025-11-25. Klient, ktorý vie len
+2026-07-28, sa nepripojí. Požiadavky z prehliadača (hlavička `Origin`) odmieta.
+
 Ukážka na troch fiktívnych dokumentoch výrobcu: [`demo/`](demo/) („ktoré moje dokumenty sa menia s novým nariadením?“).
 
 Príklady otázok: *„Aké povinnosti má výrobca strojového zariadenia podľa nového nariadenia a od kedy?“*,
@@ -178,7 +197,7 @@ Príklady otázok: *„Aké povinnosti má výrobca strojového zariadenia podľ
 
 ## English
 
-A read-only, local MCP server (stdio) over the Machinery Regulation (EU) 2023/1230, the AI Act (EU) 2024/1689 as
+A read-only MCP server (local stdio, or Streamable HTTP with `npm run start:http` / the Dockerfile, optional `PRAVO_TOKEN`) over the Machinery Regulation (EU) 2023/1230, the AI Act (EU) 2024/1689 as
 amended by 2026/1744, and three Slovak acts. Texts come from official sources (EU Publications Office Cellar in Formex,
 Slov-lex; besides product law also the Commercial Code and the income tax, VAT, transaction tax, accounting and tax procedure acts), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
 SQLite FTS5 (diacritics-insensitive). Tools: `list_acts`, `search_law`, `get_provision`, `get_article`, `applies_from`,

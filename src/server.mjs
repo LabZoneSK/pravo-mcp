@@ -237,7 +237,7 @@ export function tools(db, { today: clock = today } = {}) {
                 .filter((r) => !terms.length || terms.some((t) => fold(`${r.duty} ${r.quote} ${r.title}`).includes(t)))
             const done = db.prepare(`SELECT count(*) c FROM obligations_done ${act ? 'WHERE provision_id LIKE ?' : ''}`).get(...(act ? [`${act}:%`] : [])).c
             return { role: ROLE_NAMES[role], provisions_read: done, ...(all.length > valid.length ? { outdated: all.length - valid.length } : {}),
-                obligations: found.slice(0, Math.min(50, limit)).map((r) => ({ ...r, ...src(rows.get(r.act)) })) }
+                obligations: found.slice(0, Math.min(50, Math.max(1, limit))).map((r) => ({ ...r, ...src(rows.get(r.act)) })) }
         },
         cite: ({ ids: inputs = [], as_of: asOf }) => badDate(asOf) ?? { citations: inputs.slice(0, 30).map((input) => {
             const { id, row, ...why } = locate(input, asOf)
@@ -250,15 +250,18 @@ export function tools(db, { today: clock = today } = {}) {
     }
 }
 
+// Newest first. Revision 2026-07-28 dropped initialize; its clients fall back to these.
+export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+
 // One JSON-RPC message -> response (null for notifications).
 export async function handle(msg, impl) {
     const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result })
-    if (msg.method === 'initialize') return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
+    if (msg.method === 'initialize') return reply({ protocolVersion: PROTOCOLS.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
         serverInfo: { name: 'pravo-mcp', version: '0.2.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER} Toto upozornenie vždy uveďte v odpovedi používateľovi.` })
     if (msg.method === 'tools/list') return reply({ tools: TOOLS })
     if (msg.method === 'ping') return reply({})
     if (msg.method === 'tools/call') {
-        const fn = impl[msg.params?.name]
+        const fn = Object.hasOwn(impl, msg.params?.name ?? '') && impl[msg.params.name]
         if (!fn) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool ${msg.params?.name}` } }
         try {
             return reply({ content: [{ type: 'text', text: JSON.stringify({ disclaimer: DISCLAIMER, ...fn(msg.params.arguments ?? {}) }, null, 1) }] })
