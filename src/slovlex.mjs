@@ -36,3 +36,20 @@ export function latestVersion(listHtml, today = new Date()) {
     const max = today.toISOString().slice(0, 10).replace(/-/g, '')
     return [...new Set([...listHtml.matchAll(/href="(\d{8})\.html"/g)].map((m) => m[1]))].filter((d) => d <= max).sort().at(-1) ?? null
 }
+
+const day = (v) => `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}`
+const skDate = (d) => d?.split('.').reverse().join('-') ?? null
+
+// Pure: every consolidated version on a Slov-lex version list page with its official bounds (inclusive; to null = open).
+export function versionList(listHtml) {
+    return [...listHtml.matchAll(/<tr[^>]*\bdata-iri="[^"]*\/(\d{8})"[^>]*>/g)].map(([tr, v]) => {
+        const attr = (n) => new RegExp(`data-${n}="(\\d{4}-\\d{2}-\\d{2})"`).exec(tr)?.[1] ?? null
+        return { version: day(v), from: attr('ucinnostod'), to: attr('ucinnostdo') }
+    })
+}
+
+// Pure: what a version page says about itself, to check that the whole and the right page arrived.
+export function pageMeta(html) {
+    const field = (name) => skDate(new RegExp(`${name}:</td><td[^>]*>(\\d{2}\\.\\d{2}\\.\\d{4})<`).exec(html)?.[1])
+    return { published: field('Dátum vyhlásenia'), from: field('Dátum účinnosti od'), complete: /<\/html>\s*$/.test(html) }
+}
