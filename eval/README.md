@@ -64,33 +64,45 @@ It doesn't say the product complies or doesn't. It isn't legal advice. Dates and
 - `DUTY` in `src/obligations.mjs` doesn't match "obsahuje" or "zahŕňa", so content lists (what a document *contains*) never go to the model.
   That doesn't matter for this eval, which uses the checklist, but `obligations_by_role` undercounts them.
 
-## Daňový pilot
+## Citácie a vyhľadávanie
 
-Zákony 595/2003 a 279/2024 Z. z.: správny text správneho znenia, alebo výslovné odmietnutie. Nehodnotí sa výklad ani uplatnenie na daňovníka.
+Slovenské obchodné, daňové a účtovné právo: správny text správneho znenia, alebo výslovné odmietnutie. Nehodnotí sa výklad ani uplatnenie.
 
 ```bash
-npm run build -- sk-2003-595 sk-2024-279
-node eval/tax-pilot.mjs --pdf     # --pdf sťahuje záväzné PDF a potrebuje pdftotext (poppler)
+npm run build
+node eval/citations.mjs --pdf     # --pdf [id predpisu ...] sťahuje záväzné PDF a potrebuje pdftotext (poppler)
 ```
 
-`tax-pilot.json` má 25 prípadov s dátumom zmrazenia: zmenené, vložené a zrušené ustanovenia, jednodňové a budúce znenie, prechodné
-ustanovenia, výnimky v písmenách, body, krížový odkaz, tabuľka, chýbajúce pokrytie, neplatný dátum a hľadanie v oblasti aj naprieč nimi.
+- `tax-pilot.json`, 25 prípadov (595/2003, 279/2024). Po pridaní DPH a daňového poriadku do oblasti `dane` sa v troch rozšíril zoznam prípustných predpisov.
+- `business-law.json`, 31 prípadov: deň pred zmenou a deň zmeny, vložené, vypustené a budúce ustanovenia, stará citácia, chýbajúce pokrytie,
+  neznámy predpis, neúplná príloha, šesť predpisov k jednému dňu, odkazy medzi predpismi a hľadanie naprieč nimi.
 
 Výsledok 28. 12. 2026:
 
 | Kontrola | Výsledok |
 |---|---|
-| Prípady | 25/25; citácie s nesprávnym dátumom 0, vymyslený text 0 |
-| Z toho odmietnutia (správne bez textu) | 6: mimo pokrytia 1, ustanovenie v znení nie je 3, len v PDF 1, neplatný dátum 1 |
-| Očakávané texty nájdené v záväznom PDF | 18/18 |
-| Všetky ustanovenia oproti PDF (6 znení, úseky po 60 znakoch) | 64 868 úsekov: 64 299 nájdených, 565 rozdelených koncom strany alebo bunkou, 4 nenájdené |
+| Prípady | 56/56; citácie s nesprávnym dátumom 0, vymyslený text 0 |
+| Očakávané texty nájdené v záväznom PDF | 32/32 |
+| Ustanovenia oproti PDF (8 slovenských predpisov, 24 znení, úseky po 60 znakoch) | 238 235 úsekov: 236 846 nájdených, 1 385 rozdelených koncom strany alebo bunkou, 4 nenájdené |
+| Odkazy v aktuálnych zneniach šiestich predpisov | 8 899: 7 328 v indexe, 1 515 do predpisov mimo indexu, 30 nerozlíšených, 23 na prílohy v PDF, 3 na zaniknutý cieľ |
 
-Štyri nenájdené úseky sú v jednej tabuľke (595/2003 § 30e ods. 1), ktorej bunky PDF zalamuje v inom poradí. Opačným smerom (riadky PDF,
-ktoré index nemá) chýbali len názvy častí, úvodná veta, tiráž a prílohy č. 1 a 3, ktoré index hlási ako `unsupported`.
+Štyri nenájdené úseky sú v jednej tabuľke (595/2003 § 30e ods. 1), ktorej bunky PDF zalamuje v inom poradí.
 
-Prvý beh mal 20/22. Jeden prípad bol zle označený (zákon 56/2018 pri otázke na stroje, správne je 436/2008), druhý odhalil chybu: výnimka
-v dlhom § 4 ods. 2 zákona 279/2024 sa vo vyhľadávaní stratila. Z troch doplnených prípadov dva zlyhali na inom tvare slova. Opravilo sa
-poradie výsledkov, nie prípady; jeden očakávaný úryvok sa skrátil, lebo ho v PDF delí koniec strany. Vyhľadávanie sa teda na týchto
-prípadoch ladilo, nie je to nezávislý odhad úspešnosti.
+**Prvé behy.** Pilot 20/22: jeden prípad bol zle označený, druhý odhalil, že výnimka v dlhom odseku sa vo vyhľadávaní stratí; z troch doplnených
+dva zlyhali na inom tvare slova. Druhý súbor 29/31: chýbal kód `unknown_act` a otázka na DPH nenašla § 4 zákona o DPH, lebo ten píše len
+„daň“. Opravil sa server, nie prípady. Vyhľadávanie sa teda na týchto prípadoch ladilo, nie je to nezávislý odhad úspešnosti.
 
-**Zatiaľ chýba:** kontrola prípadov odborníkom (daňový poradca). Očakávané texty sú overené len strojovo voči PDF.
+Pokrytie (počet ustanovení v znení):
+
+| Predpis | Znenia | Len v PDF |
+|---|---|---|
+| 513/1991 | 1. 10. 2025 – 9. 1. 2026: 2 244; do 16. 8. 2026: 2 246; do 16. 12. 2026: 2 233; do 31. 3. 2027: 2 234; ďalej: 2 243 | – |
+| 595/2003 | 1. 1. – 30. 12. 2026: 1 620; 31. 12. 2026: 1 622; ďalej: 1 646 | prílohy 1, 3 |
+| 222/2004 | 1. 1. – 18. 12. 2026: 1 187; do 31. 12. 2026: 1 190; do 30. 6. 2028: 1 228 | prílohy 7, 7a; tlačivá v 2, 3, 4 |
+| 431/2002 | 1. 1. – 3. 2. 2026: 680; do 31. 5. 2026: 679; do 31. 12. 2026: 680; ďalej: 693 | – |
+| 563/2009 | 1. 1. – 31. 8. 2026: 1 102; do 18. 12. 2026: 1 105; do 31. 12. 2026: 1 105; ďalej: 1 108 | – |
+| 279/2024 | 30. 6. – 31. 12. 2025: 111; do 16. 12. 2026: 113; ďalej: 114 | – |
+
+Mimo indexu sú aj uzákonené znenia DPH od 1. 7. 2028 a 1. 7. 2030; `npm run check` ich vypíše.
+
+**Zatiaľ chýba:** kontrola prípadov advokátom alebo daňovým poradcom. Očakávané texty sú overené len strojovo voči PDF.

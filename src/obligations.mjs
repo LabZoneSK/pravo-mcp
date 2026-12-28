@@ -49,8 +49,8 @@ async function main() {
     // Read again a provision whose text no longer holds a stored quote.
     // ponytail: a changed text that keeps all quotes (or had no duty) is not re-read; store the version in obligations_done if that matters
     const stale = (p) => quotes.all(p.id).some((o) => !squash(p.text).includes(o.quote))
-    // The roles are product-law roles; tax acts are read only when named with --act.
-    const vids = currentVids(db).filter((vid) => values.act || !db.prepare('SELECT domains FROM act_versions WHERE vid = ?').get(vid).domains.includes('"dane"'))
+    // The roles are product-law roles; acts of business and tax law are read only when named with --act.
+    const vids = currentVids(db).filter((vid) => values.act || !/"(dane|účtovníctvo|obchodné právo)"/.test(db.prepare('SELECT domains FROM act_versions WHERE vid = ?').get(vid).domains))
     const todo = db.prepare(`SELECT p.*, v.act FROM version_provisions p JOIN act_versions v ON v.vid = p.vid WHERE p.vid IN (${vids.map(() => '?')}) ORDER BY p.rowid`)
         .all(...vids).filter((p) => (!values.act || p.act === values.act) && (!done.has(p.id) || stale(p)) && DUTY.test(p.text)).slice(0, Number(values.limit ?? Infinity))
     let n = 0

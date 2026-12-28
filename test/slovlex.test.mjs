@@ -135,7 +135,8 @@ INSERT INTO version_provisions (vid, id, label, title, text) VALUES ('sk-a@2026-
 test('manifest: every act has a domain, tax acts list bounded versions; build indexes them', async () => {
     const acts = JSON.parse(readFileSync(new URL('../acts.json', import.meta.url)))
     assert.ok(acts.every((a) => a.domains.length))
-    assert.deepEqual(acts.filter((a) => a.domains.includes('dane')).map((a) => a.id), ['sk-2003-595', 'sk-2024-279'])
+    assert.deepEqual(acts.filter((a) => a.domains.includes('dane')).map((a) => a.id), ['sk-2003-595', 'sk-2024-279', 'sk-2004-222', 'sk-2009-563'])
+    assert.ok(acts.filter((a) => /^sk-(1991-513|2004-222|2002-431|2009-563)$/.test(a.id)).every((a) => a.versions.length >= 3))
     const row = (v, from, to) => `<tr data-iri="/SK/ZZ/2020/1/${v}" data-ucinnostod="${from}" data-ucinnostdo="${to}">`
     const page = (from) => PAGE.replace('<html>', `<html><td class="title">Dátum účinnosti od:</td><td class="value">${from}</td>`)
     const pages = { '': row('20260101', '2026-01-01', '2026-12-31') + row('20270101', '2027-01-01', ''), '20260101.html': page('01.01.2026'), '20270101.html': page('01.01.2027') }

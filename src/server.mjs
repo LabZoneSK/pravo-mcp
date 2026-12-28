@@ -7,7 +7,7 @@ import { actIds, isoDate, openDb, pickVersion, status, today, versionsOf } from 
 import { segLabel } from './slovlex.mjs'
 import { ROLE_NAMES, ROLES, squash } from './obligations.mjs'
 
-export const DISCLAIMER = 'Nie je to právne poradenstvo. Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ a v Zbierke zákonov SR (odkaz binding_url).'
+export const DISCLAIMER = 'Nie je to právne poradenstvo ani daňové poradenstvo. Výstup je len informatívny a neoveril ho advokát ani daňový poradca. Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ a v Zbierke zákonov SR (odkaz binding_url).'
 
 // MCP SDK ToolAnnotations (tools/list). Each handler below only reads the local SQLite index: no writes,
 // and no call to an external host. Ollama runs in the separate `npm run obligations` step, not in a tool.
@@ -20,7 +20,7 @@ const TOOLS = [
     { name: 'list_acts', title: 'Zoznam predpisov', description: 'Predpisy v indexe: názov, verzia (dátum konsolidácie), zdroj a kľúčové dátumy uplatňovania. Pole versions obsahuje všetky znenia v indexe vrátane minulých a budúcich (status).', inputSchema: { type: 'object', properties: { domain: DOMAIN, as_of: AS_OF } } },
     { name: 'search_law', title: 'Vyhľadávanie v predpisoch', description: 'Fulltextové vyhľadávanie v ustanoveniach (bez ohľadu na diakritiku). Vráti id, označenie (Čl./§, ods.), nadpis a úryvok. Slová kratšie ako 3 znaky sa ignorujú.',
         inputSchema: { type: 'object', properties: { query: { type: 'string' }, act: { type: 'string', description: 'id predpisu alebo version_id z list_acts (nepovinné)' }, limit: { type: 'integer', minimum: 1, maximum: 20 }, domain: DOMAIN, as_of: AS_OF }, required: ['query'] } },
-    { name: 'get_provision', title: 'Znenie ustanovenia', description: 'Úplné znenie jedného ustanovenia podľa id (napr. eu-2024-1689:art4.par1, sk-2018-56:§2.ods1) so zdrojom.',
+    { name: 'get_provision', title: 'Znenie ustanovenia', description: 'Úplné znenie jedného ustanovenia podľa id (napr. eu-2024-1689:art4.par1, sk-2018-56:§2.ods1) so zdrojom. Pri slovenských predpisoch references: kam vedú odkazy v texte (status indexed, inak dôvod).',
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id ustanovenia (aj s písmenom a bodom: sk-2024-279:§2.ods1.pismb) alebo presná citácia z poľa citation' }, as_of: AS_OF }, required: ['id'] } },
     { name: 'get_article', title: 'Článok alebo paragraf', description: 'Všetky odseky jedného článku alebo paragrafu (napr. eu-2023-1230:art10, sk-2018-56:§5).',
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id ustanovenia alebo presná citácia z poľa citation' }, as_of: AS_OF }, required: ['id'] } },
@@ -97,7 +97,7 @@ export function tools(db, { today: clock = today } = {}) {
     // "sk-2018-56:§2.ods1" or the exact citation "sk-2018-56@2026-05-30+hash:§2.ods1" -> stable id and its version.
     const locate = (input, asOf) => {
         const [, act, exact, rest] = /^([^:@]+)(?:@([^:]+))?:(.+)$/s.exec(String(input ?? '')) ?? []
-        if (!act || !ids().includes(act)) return { error: `Ustanovenie ${input} nie je v indexe. Použite search_law.` }
+        if (!act || !ids().includes(act)) return { error: `Ustanovenie ${input} nie je v indexe. Použite search_law.`, code: 'unknown_act' }
         return { id: `${act}:${rest}`, ...version(act, exact, asOf) }
     }
     const src = (v, asOf) => {
@@ -111,18 +111,39 @@ export function tools(db, { today: clock = today } = {}) {
     const citation = (v, id) => `${v.vid}${id.slice(v.act.length)}`
     // A provision, or a letter/point inside one ("…§2.ods1.pisma.bod1"): its exact text plus, in within, the whole provision.
     const one = (vid, id) => {
-        const get = (x) => db.prepare('SELECT id, label, title, text, anchors FROM version_provisions WHERE vid = ? AND id = ?').get(vid, x)
+        const get = (x) => db.prepare('SELECT id, label, title, text, anchors, refs FROM version_provisions WHERE vid = ? AND id = ?').get(vid, x)
         for (let at = id.length; at > 0; at = id.lastIndexOf('.', at - 1)) {
             const p = get(id.slice(0, at))
             if (!p) continue
-            const { anchors, ...whole } = p
-            if (at === id.length) return whole
+            const { anchors, refs: json, ...whole } = p
+            const refs = JSON.parse(json ?? '[]')
+            if (at === id.length) return { ...whole, refs }
             const path = id.slice(at + 1)
             const span = Object.entries(JSON.parse(anchors ?? '{}')).find(([k]) => k === path)?.[1]
-            return span && { id, label: `${p.label}${segLabel(path)}`, title: p.title, text: p.text.slice(...span), within: { id: p.id, label: p.label, text: p.text } }
+            return span && { id, label: `${p.label}${segLabel(path)}`, title: p.title, text: p.text.slice(...span), refs: refs.filter((r) => `${r.at}.`.startsWith(`${path}.`)), within: { id: p.id, label: p.label, text: p.text } }
         }
     }
-    const parts = (vid, id) => db.prepare("SELECT id, label, title, text FROM version_provisions WHERE vid = ? AND id LIKE ? ESCAPE '\\' ORDER BY rowid").all(vid, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
+    const parts = (vid, id) => db.prepare("SELECT id, label, title, text, refs FROM version_provisions WHERE vid = ? AND id LIKE ? ESCAPE '\\' ORDER BY rowid").all(vid, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
+        .map((p) => ({ ...p, refs: JSON.parse(p.refs ?? '[]') }))
+    // An annex whose page has only a part of it (a heading) and the rest as a PDF.
+    const incomplete = (v, id) => { const gap = JSON.parse(v.unsupported).find((u) => u.id === id); return gap ? { incomplete: gap } : {} }
+    // Where a link in the text leads: the same version for the same act; for another act the version of the same date.
+    // Text of a past or future version read without as_of gives no date to choose by, so it says so.
+    const reference = (r, v, asOf) => {
+        const { at, ...ref } = r
+        if (!ref.id) return { ...ref, status: 'unresolved' }
+        const { url, ...known } = ref
+        const act = ref.id.split(':')[0]
+        if (!ids().includes(act)) return { ...ref, status: 'act_not_indexed' }
+        if (act !== v.act && asOf === undefined && (superseded(v) || pickVersion(db, v.act, { now: clock() }).row?.vid !== v.vid)) return { ...known, status: 'date_needed' }
+        const { row, code } = act === v.act ? { row: v } : version(act, undefined, asOf)
+        if (!row) return { ...known, status: code }
+        if (act === ref.id) return { ...known, status: 'indexed', version_id: row.vid }
+        const p = one(row.vid, ref.id)
+        if (!p && !parts(row.vid, ref.id).length) return { ...ref, status: JSON.parse(row.unsupported).some((u) => u.id === ref.id) ? 'unsupported' : 'not_in_version', version_id: row.vid }
+        return { ...known, status: 'indexed', citation: citation(row, ref.id), ...(p && ref.id.includes(':pozn') ? { note: p.text } : {}) }
+    }
+    const withRefs = ({ refs, ...p }, v, asOf) => ({ ...p, ...(refs.length ? { references: refs.map((r) => reference(r, v, asOf)) } : {}) })
     // The provision is not in this version: say so, and name the versions that have it.
     const absent = (id, v) => {
         const gaps = JSON.parse(v.unsupported).filter((u) => u.id === id)
@@ -156,8 +177,15 @@ export function tools(db, { today: clock = today } = {}) {
             const unavailable = picked.filter((p) => p.error).map(({ id, ...why }) => ({ act: id, ...why }))
             // bm25 weighs words over all indexed versions, so history can shift the order of results, never which version they come from.
             // Provisions with every query word (in any ending) go first: bm25 alone buries long subsections, which is where the exceptions are listed.
+            // Words that name the act ("daň z pridanej hodnoty") need not be repeated in the provision: the act itself just says "daň".
+            const all = (words) => words.map((s) => `"${s}"`).join(' AND ')
+            const words = stems(query)
+            const first = [...rows.values()].map((v) => {
+                const name = fold(v.title ?? ''), rest = words.filter((s) => !name.includes(s))
+                return { vid: v.vid, match: all(words.length - rest.length >= 2 && rest.length ? rest : words) }
+            })
             const hits = db.prepare(`SELECT p.id, p.vid, p.label, p.title, p.text, p.anchors FROM version_fts JOIN version_provisions p ON p.rowid = version_fts.rowid
-                WHERE version_fts MATCH ? AND p.vid IN (${[...rows].map(() => '?')}) ORDER BY p.id LIKE '%:pozn%', version_fts.rowid IN (SELECT rowid FROM version_fts WHERE version_fts MATCH ?) DESC, bm25(version_fts), p.rowid LIMIT ?`).all(q, ...rows.keys(), stems(query).map((s) => `"${s}"`).join(' AND '), Math.min(20, Math.max(1, limit)))
+                WHERE version_fts MATCH ? AND p.vid IN (${[...rows].map(() => '?')}) ORDER BY p.id LIKE '%:pozn%', (${first.map(() => '(p.vid = ? AND version_fts.rowid IN (SELECT rowid FROM version_fts WHERE version_fts MATCH ?))').join(' OR ') || 'p.vid IS NULL'}) DESC, bm25(version_fts), p.rowid LIMIT ?`).all(q, ...rows.keys(), ...first.flatMap((f) => [f.vid, f.match]), Math.min(20, Math.max(1, limit)))
             // Sections the index does not hold as text, for the acts found: the answer may be there.
             const gaps = [...new Set(hits.map((h) => h.vid))].map((vid) => ({ act: rows.get(vid).act, unsupported: JSON.parse(rows.get(vid).unsupported) })).filter((g) => g.unsupported.length)
             return { ...(asOf === undefined ? {} : { as_of: asOf }), results: hits.map(({ text, vid, anchors, ...r }) => {
@@ -173,7 +201,7 @@ export function tools(db, { today: clock = today } = {}) {
             const { id, row, ...why } = locate(input, asOf)
             if (!row) return why
             const r = one(row.vid, id)
-            if (r) return { ...r, act: row.act, citation: citation(row, id), ...src(row, asOf), ...origin(row) }
+            if (r) return { ...withRefs(r, row, asOf), act: row.act, citation: citation(row, id), ...incomplete(row, id), ...src(row, asOf), ...origin(row) }
             const kids = parts(row.vid, id).slice(0, 30).map((x) => x.id)
             return kids.length ? { error: `${id} sa delí na časti; celé cez get_article, alebo jednotlivo: ${kids.join(', ')}` } : absent(id, row)
         },
@@ -182,7 +210,7 @@ export function tools(db, { today: clock = today } = {}) {
             const { id, row, ...why } = locate(input, asOf)
             if (!row) return why
             const provisions = [one(row.vid, id), ...parts(row.vid, id)].filter(Boolean)
-            return provisions.length ? { id, citation: citation(row, id), provisions, ...src(row, asOf), ...origin(row) } : absent(id, row)
+            return provisions.length ? { id, citation: citation(row, id), provisions: provisions.map((p) => withRefs(p, row, asOf)), ...incomplete(row, id), ...src(row, asOf), ...origin(row) } : absent(id, row)
         },
         applies_from: ({ act: input, year } = {}) => {
             const act = input && actId(input)
@@ -215,7 +243,7 @@ export function tools(db, { today: clock = today } = {}) {
             const { id, row, ...why } = locate(input, asOf)
             if (!row) return { id: input, ok: false, ...why }
             const r = one(row.vid, id)
-            if (r) return { id: input, ok: true, label: r.label, start: r.text.slice(0, 200), citation: citation(row, id), ...src(row, asOf) }
+            if (r) return { id: input, ok: true, label: r.label, start: r.text.slice(0, 200), citation: citation(row, id), ...incomplete(row, id), ...src(row, asOf) }
             const kids = parts(row.vid, id)
             return kids.length ? { id: input, ok: true, label: kids[0].label.replace(/\s+(ods\.|bod|písm\.|\().*$/, ''), parts: kids.length, citation: citation(row, id), ...src(row, asOf) } : { id: input, ok: false, ...absent(id, row) }
         }) },
@@ -226,16 +254,16 @@ export function tools(db, { today: clock = today } = {}) {
 export async function handle(msg, impl) {
     const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result })
     if (msg.method === 'initialize') return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
-        serverInfo: { name: 'pravo-mcp', version: '0.2.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER}` })
+        serverInfo: { name: 'pravo-mcp', version: '0.2.0' }, instructions: `Odpovedajte len z výsledkov nástrojov a citujte id ustanovení; pred odpoveďou ich overte nástrojom cite. ${DISCLAIMER} Toto upozornenie vždy uveďte v odpovedi používateľovi.` })
     if (msg.method === 'tools/list') return reply({ tools: TOOLS })
     if (msg.method === 'ping') return reply({})
     if (msg.method === 'tools/call') {
         const fn = impl[msg.params?.name]
         if (!fn) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool ${msg.params?.name}` } }
         try {
-            return reply({ content: [{ type: 'text', text: JSON.stringify({ ...fn(msg.params.arguments ?? {}), disclaimer: DISCLAIMER }, null, 1) }] })
+            return reply({ content: [{ type: 'text', text: JSON.stringify({ disclaimer: DISCLAIMER, ...fn(msg.params.arguments ?? {}) }, null, 1) }] })
         } catch (err) {
-            return reply({ content: [{ type: 'text', text: `Chyba: ${err.message}` }], isError: true })
+            return reply({ content: [{ type: 'text', text: `Chyba: ${err.message}\n${DISCLAIMER}` }], isError: true })
         }
     }
     if (msg.id === undefined) return null
