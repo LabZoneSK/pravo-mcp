@@ -39,6 +39,38 @@ od 2. 8. 2028 (čl. 113 v znení 2026/1744). Nástroj `applies_from` ich vracia 
 
 Server je len na čítanie, nerobí žiadne sieťové volania a odpovedá iba z lokálneho indexu.
 
+## Znenia a dátumy
+
+Index drží viac znení toho istého predpisu vedľa seba a uložený text nikdy nemení ani nemaže. `list_acts`, `search_law`,
+`get_provision`, `get_article` a `cite` prijímajú nepovinné `as_of` (RRRR-MM-DD). Jedna odpoveď o predpise nikdy nemieša znenia.
+
+- **Bez `as_of`:** najnovšie znenie v indexe, ktoré už nadobudlo účinnosť (podľa slovenského času). Budúce znenie sa
+  použije až odo dňa účinnosti; dovtedy je len v `list_acts` → `versions` so stavom `future`.
+- **S `as_of`:** len znenie, ktorého známe obdobie účinnosti obsahuje daný deň (vrátane krajných dní). Inak chyba s kódom,
+  nikdy nie najbližšie iné znenie. `search_law` bez `act` vypíše takéto predpisy v `unavailable`.
+- **`citation`** (napr. `sk-2018-56@2026-05-30+047a2fab4561:§2.ods1`) určuje presné znenie vrátane odtlačku textu. Prijmú ju
+  `cite`, `get_provision` a `get_article` aj po obnovení indexu. Doterajšie `id` (`sk-2018-56:§2.ods1`) platia ďalej.
+  `search_law` prijme v `act` aj `version_id`.
+
+| Kód | Význam |
+|---|---|
+| `invalid_date` | `as_of` nie je existujúci dátum |
+| `no_coverage` | index nemá znenie k danému dňu |
+| `unknown_bounds` | znenie v indexe je, ale jeho obdobie účinnosti nie je známe |
+| `ambiguous` | dňu vyhovuje viac znení |
+| `not_in_version` | ustanovenie v danom znení nie je; `in_versions` vymenuje znenia, ktoré ho majú |
+| `unknown_version`, `version_mismatch` | presné znenie nie je v indexe, alebo nezodpovedá `as_of` |
+
+`status`: `effective`, `historical`, `future`, `unknown_bounds`, `superseded` (zdroj text toho istého znenia opravil),
+`withdrawn` (oficiálny zoznam znenie už neuvádza). Rozlišujte `published` (vyhlásenie), `version` (konsolidácia),
+`effective_from`/`effective_to` (účinnosť znenia; `null` v `effective_to` = koniec nie je známy) a `dates`/`applies_from`
+(uplatňovanie jednotlivých častí). `checked_at` je posledné overenie zdroja; na neskorší dátum upozorní `warning`.
+
+Obmedzenia: znenia predpisov EÚ majú vždy `unknown_bounds` (konsolidácia nedokazuje účinnosť), takže s `as_of` sa necitujú;
+použite otázku bez dátumu alebo `version_id` a `applies_from`. Zo Slov-lexu sa indexuje len text paragrafov, bez príloh a poznámok pod čiarou.
+Účinnosť znenia nehovorí, či sa ustanovenie na váš prípad vzťahuje; prechodné ustanovenia treba čítať. Povinnosti podľa rolí
+sú len k aktuálnemu zneniu; tie, ktorých úryvok v ňom už nie je, sa nevracajú a počíta ich `outdated`.
+
 ## Inštalácia
 
 Potrebujete Node.js 22.13+ a `unzip`. Bez ďalších závislostí.
@@ -61,8 +93,21 @@ npm test
 OLLAMA_URL=http://localhost:11434 PRAVO_MODEL=qwen3.6:35b npm run obligations
 ```
 
+Ďalšie znenie slovenského predpisu z oficiálneho zoznamu (minulé aj budúce) pridáte výslovne; archív sa nesťahuje sám:
+
+```bash
+npm run build -- sk-2018-56@2026-01-01 sk-2018-56@2027-01-01
+```
+
+Každý predpis sa ukladá naraz, až keď sa všetko stiahlo a overilo. Pri chybe ostáva jeho predošlý index a build skončí kódom 1.
+
+**Index z v0.2.0:** pri prvom otvorení sa doň doplnia nové tabuľky (súbor musí byť zapisovateľný); staré tabuľky ani povinnosti
+sa nemenia. Obdobia účinnosti sú neznáme, kým nespustíte `npm run build`. Opačne to neplatí: index postavený nanovo
+staršia verzia pravo-mcp neprečíta (javí sa jej prázdny), preto aktualizujte najprv kód.
+
 Novšie znenie? `npm run check` porovná index s Cellarom (posledná konsolidácia a zmeny po nej) a so Slov-lex;
-ak je niečo novšie, vypíše to a skončí kódom 1 (vhodné pre cron alebo CI).
+ak je niečo novšie, zmenilo sa obdobie účinnosti alebo kontrola zlyhala, vypíše to a skončí kódom 1 (vhodné pre cron alebo CI).
+Budúce znenia mimo indexu len vypíše.
 
 Konfigurácia MCP klienta (Claude Desktop, Cursor a pod.):
 
@@ -90,6 +135,6 @@ A read-only, local MCP server (stdio) over the Machinery Regulation (EU) 2023/12
 amended by 2026/1744, and three Slovak acts. Texts come from official sources (EU Publications Office Cellar in Formex,
 Slov-lex), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
 SQLite FTS5 (diacritics-insensitive). Tools: `list_acts`, `search_law`, `get_provision`, `get_article`, `applies_from`,
-`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release; `npm run check` reports newer consolidations, amending acts and Slov-lex versions (exit 1). Assistants should verify every citation with `cite` before answering. Not legal advice.
+`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release; `npm run check` reports newer consolidations, amending acts and Slov-lex versions (exit 1). Several versions of an act coexist and are never overwritten. Optional `as_of` (YYYY-MM-DD) on `list_acts`, `search_law`, `get_provision`, `get_article` and `cite` returns only the version whose known bounds contain that date, otherwise an error `code`, never a substitute; `citation` pins the exact text and stays checkable after a refresh. EU consolidations have unknown bounds, so dated requests decline them. Add a Slovak version with `npm run build -- sk-2018-56@2026-01-01`. Assistants should verify every citation with `cite` before answering. Not legal advice.
 
 Built by [LabZone](https://www.labzone.tech) — AI on your documents and data, local when it must be.

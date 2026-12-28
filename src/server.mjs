@@ -3,8 +3,8 @@
 // local index built by src/build.mjs; every provision carries its id (e.g. eu-2024-1689:art4.par1), label and source
 // link, and `cite` lets an assistant check its citations before it answers. Not legal advice.
 import { createInterface } from 'node:readline'
-import { openDb } from './db.mjs'
-import { ROLE_NAMES, ROLES } from './obligations.mjs'
+import { actIds, isoDate, openDb, pickVersion, status, today, versionsOf } from './db.mjs'
+import { ROLE_NAMES, ROLES, squash } from './obligations.mjs'
 
 export const DISCLAIMER = 'Nie je to právne poradenstvo. Konsolidované znenia sú informatívne; záväzné je znenie v Úradnom vestníku EÚ a v Zbierke zákonov SR (odkaz binding_url).'
 
@@ -12,20 +12,22 @@ export const DISCLAIMER = 'Nie je to právne poradenstvo. Konsolidované znenia 
 // and no call to an external host. Ollama runs in the separate `npm run obligations` step, not in a tool.
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
+const AS_OF = { type: 'string', format: 'date', description: 'Nepovinný dátum RRRR-MM-DD: len znenie účinné v ten deň. Ak ho index nemá alebo ho nevie určiť, vráti chybu s kódom, nie iné znenie. Bez dátumu: najnovšie už účinné znenie v indexe.' }
+
 const TOOLS = [
-    { name: 'list_acts', title: 'Zoznam predpisov', description: 'Predpisy v indexe: názov, verzia (dátum konsolidácie), zdroj a kľúčové dátumy uplatňovania.', inputSchema: { type: 'object', properties: {} } },
+    { name: 'list_acts', title: 'Zoznam predpisov', description: 'Predpisy v indexe: názov, verzia (dátum konsolidácie), zdroj a kľúčové dátumy uplatňovania. Pole versions obsahuje všetky znenia v indexe vrátane minulých a budúcich (status).', inputSchema: { type: 'object', properties: { as_of: AS_OF } } },
     { name: 'search_law', title: 'Vyhľadávanie v predpisoch', description: 'Fulltextové vyhľadávanie v ustanoveniach (bez ohľadu na diakritiku). Vráti id, označenie (Čl./§, ods.), nadpis a úryvok. Slová kratšie ako 3 znaky sa ignorujú.',
-        inputSchema: { type: 'object', properties: { query: { type: 'string' }, act: { type: 'string', description: 'id predpisu z list_acts (nepovinné)' }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, required: ['query'] } },
+        inputSchema: { type: 'object', properties: { query: { type: 'string' }, act: { type: 'string', description: 'id predpisu alebo version_id z list_acts (nepovinné)' }, limit: { type: 'integer', minimum: 1, maximum: 20 }, as_of: AS_OF }, required: ['query'] } },
     { name: 'get_provision', title: 'Znenie ustanovenia', description: 'Úplné znenie jedného ustanovenia podľa id (napr. eu-2024-1689:art4.par1, sk-2018-56:§2.ods1) so zdrojom.',
-        inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+        inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id ustanovenia alebo presná citácia z poľa citation' }, as_of: AS_OF }, required: ['id'] } },
     { name: 'get_article', title: 'Článok alebo paragraf', description: 'Všetky odseky jedného článku alebo paragrafu (napr. eu-2023-1230:art10, sk-2018-56:§5).',
-        inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+        inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id ustanovenia alebo presná citácia z poľa citation' }, as_of: AS_OF }, required: ['id'] } },
     { name: 'applies_from', title: 'Dátumy uplatňovania', description: 'Od kedy sa čo uplatňuje: dátumy z ustanovení o účinnosti, s id ustanovenia ako zdrojom. Voliteľne len dátumy v danom roku.',
         inputSchema: { type: 'object', properties: { act: { type: 'string' }, year: { type: 'integer' } } } },
     { name: 'obligations_by_role', title: 'Povinnosti podľa roly', description: `Povinnosti podľa roly, vopred vyťažené lokálnym modelom; každá s doslovným úryvkom a id ustanovenia (overte cez get_provision). Roly: ${ROLES.join(', ')}.`,
         inputSchema: { type: 'object', properties: { role: { type: 'string', description: `jedna z: ${ROLES.join(', ')}` }, act: { type: 'string' }, query: { type: 'string', description: 'zúženie podľa slov v povinnosti alebo úryvku' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['role'] } },
-    { name: 'cite', title: 'Overenie citácií', description: 'Overí citácie pred odpoveďou: pre každé id vráti, či existuje, jeho označenie a začiatok znenia. Necitujte id, ktoré tu neprejde.',
-        inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['ids'] } },
+    { name: 'cite', title: 'Overenie citácií', description: 'Overí citácie pred odpoveďou: pre každé id vráti, či existuje, jeho označenie a začiatok znenia. Necitujte id, ktoré tu neprejde. Pole citation určuje presné znenie a dá sa overiť aj po obnovení indexu.',
+        inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 30 }, as_of: AS_OF }, required: ['ids'] } },
 ].map((tool) => ({ ...tool, annotations: { title: tool.title, ...READ_ONLY } }))
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -51,41 +53,104 @@ export function resolveRole(input) {
 // Pure-ish: FTS5 query from free text (each term >= 3 chars quoted; OR, ranked by bm25).
 export const ftsQuery = (q) => (q.match(/[\p{L}\p{N}]{3,}/gu) ?? []).slice(0, 12).map((t) => `"${t}"`).join(' OR ')
 
-export function tools(db) {
-    const actRow = (id) => db.prepare('SELECT * FROM acts WHERE id = ?').get(id)
+export function tools(db, { today: clock = today } = {}) {
     // Act id from "eu-2023-1230", "2023/1230", "(EÚ) 2023/1230", "56/2018 Z. z.": exact id, else same number pair.
-    const ids = () => db.prepare('SELECT id FROM acts ORDER BY id').all().map((a) => a.id)
+    const ids = () => actIds(db)
     const nums = (s) => (String(s).match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b).join()
     const actId = (input) => ids().find((id) => id === input) ?? ids().find((id) => nums(id) && nums(id) === nums(input))
     const badAct = (input) => ({ error: `Neznámy predpis „${input}“. Predpisy: ${ids().join(', ')}` })
-    const src = (r) => { const a = actRow(r.act); return { act_name: a?.short, version: a?.version, url: a?.url, binding_url: a?.binding_url } }
+    const badDate = (asOf) => (asOf === undefined || isoDate(asOf) ? null : { error: `Neplatný dátum as_of „${asOf}“; použite existujúci dátum RRRR-MM-DD.`, code: 'invalid_date' })
+
+    const superseded = (v) => db.prepare('SELECT 1 FROM act_versions WHERE act = ? AND version = ? AND seq > ?').get(v.act, v.version, v.seq)
+    const brief = (v) => ({ version_id: v.vid, version: v.version, effective_from: v.effective_from, effective_to: v.effective_to })
+    const state = (v, asOf) => (superseded(v) ? 'superseded' : status(v, asOf ?? clock()))
+    const REASON = {
+        no_coverage: (act, d) => `${act}: index nemá znenie účinné k ${d}.`,
+        unknown_bounds: (act, d) => `${act}: index nepozná obdobie účinnosti znenia, preto ho nemožno priradiť k ${d}. Konkrétne znenie si vyžiadajte cez version_id.`,
+        ambiguous: (act, d) => `${act}: k ${d} vyhovuje viac znení; vyberte jedno cez version_id.`,
+        version_mismatch: (act, d) => `${act}: požadované znenie nie je znenie účinné k ${d}.`,
+        unknown_version: (act) => `${act}: požadované znenie nie je v indexe.`,
+    }
+    const fail = (code, act, asOf, versions = []) => ({ error: REASON[code](act, asOf ?? clock()), code, versions: versions.map(brief) })
+    // One version of the act, or {error, code}. exact: "2026-05-30" or "2026-05-30+hash".
+    const version = (act, exact, asOf) => {
+        const picked = pickVersion(db, act, { asOf, now: clock() })
+        if (exact === undefined) return picked.row ? picked : fail(picked.code, act, asOf, picked.versions)
+        const row = db.prepare('SELECT * FROM act_versions WHERE act = ? AND (vid = ? OR version = ?) ORDER BY seq DESC').get(act, `${act}@${exact}`, exact)
+        if (!row) return fail('unknown_version', act, asOf, versionsOf(db, act))
+        if (asOf === undefined || picked.row?.vid === row.vid) return { row }
+        return picked.row ? fail('version_mismatch', act, asOf, [picked.row]) : fail(picked.code, act, asOf, picked.versions)
+    }
+    // "sk-2018-56:§2.ods1" or the exact citation "sk-2018-56@2026-05-30+hash:§2.ods1" -> stable id and its version.
+    const locate = (input, asOf) => {
+        const [, act, exact, rest] = /^([^:@]+)(?:@([^:]+))?:(.+)$/s.exec(String(input ?? '')) ?? []
+        if (!act || !ids().includes(act)) return { error: `Ustanovenie ${input} nie je v indexe. Použite search_law.` }
+        return { id: `${act}:${rest}`, ...version(act, exact, asOf) }
+    }
+    const src = (v, asOf) => {
+        const expired = asOf === undefined && v.effective_to && status(v, clock()) === 'historical' && !superseded(v) && pickVersion(db, v.act, { now: clock() }).row?.vid === v.vid
+        const unchecked = asOf !== undefined && v.checked_at && asOf > v.checked_at.slice(0, 10)
+        return { act_name: v.short, ...brief(v), status: state(v, asOf), url: v.url, binding_url: v.binding_url, checked_at: v.checked_at, ...(asOf === undefined ? {} : { as_of: asOf }),
+            ...(expired ? { warning: `Znenie bolo účinné do ${v.effective_to}; index treba obnoviť (npm run build).` } : {}),
+            ...(unchecked ? { warning: `Zdroj bol naposledy overený ${v.checked_at.slice(0, 10)}; neskoršie zmeny index nepozná.` } : {}) }
+    }
+    const origin = (v) => ({ published: v.published, indexed_at: v.indexed_at, source_hash: v.source_hash, provenance: v.provenance, coverage: v.coverage })
+    const citation = (v, id) => `${v.vid}${id.slice(v.act.length)}`
+    const one = (vid, id) => db.prepare('SELECT id, label, title, text FROM version_provisions WHERE vid = ? AND id = ?').get(vid, id)
+    const parts = (vid, id) => db.prepare("SELECT id, label, title, text FROM version_provisions WHERE vid = ? AND id LIKE ? ESCAPE '\\' ORDER BY rowid").all(vid, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
+    // The provision is not in this version: say so, and name the versions that have it.
+    const absent = (id, v) => {
+        const others = db.prepare("SELECT DISTINCT v.* FROM version_provisions p JOIN act_versions v ON v.vid = p.vid WHERE p.id = ? OR p.id LIKE ? ESCAPE '\\' ORDER BY v.version, v.seq").all(id, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
+        return { error: `Ustanovenie ${id} nie je v indexe v znení ${v.version}. Použite search_law.`, code: 'not_in_version', version_id: v.vid, ...(others.length ? { in_versions: others.map(brief) } : {}) }
+    }
     return {
-        list_acts: () => db.prepare('SELECT id, title, version, url, binding_url, dates FROM acts ORDER BY id').all().map((a) => ({ ...a, dates: JSON.parse(a.dates) })),
-        search_law: ({ query, act: input, limit = 8 }) => {
-            const act = input && actId(input)
+        list_acts: ({ as_of: asOf } = {}) => badDate(asOf) ?? ids().map((id) => {
+            const versions = versionsOf(db, id)
+            const { row, ...why } = version(id, undefined, asOf)
+            const { act_name, ...s } = row ? src(row, asOf) : {}
+            return { id, title: (row ?? versions.at(-1)).title, ...(row ? { ...s, dates: JSON.parse(row.dates) } : { error: why.error, code: why.code, as_of: asOf }),
+                versions: versions.map((v) => ({ ...brief(v), status: state(v, asOf), checked_at: v.checked_at, url: v.url, binding_url: v.binding_url, ...origin(v) })) }
+        }),
+        search_law: ({ query, act: input, limit = 8, as_of: asOf }) => {
+            if (badDate(asOf)) return badDate(asOf)
+            const [name, exact] = String(input ?? '').split('@')
+            const act = input && actId(name)
             if (input && !act) return badAct(input)
             const q = ftsQuery(query ?? '')
             if (!q) return { results: [], note: 'Zadajte aspoň jedno slovo s 3 a viac znakmi.' }
-            const rows = db.prepare(`SELECT p.id, p.act, p.label, p.title, p.text
-                FROM provisions_fts JOIN provisions p ON p.id = provisions_fts.id WHERE provisions_fts MATCH ? ${act ? 'AND p.act = ?' : ''}
-                ORDER BY bm25(provisions_fts) LIMIT ?`).all(...[q, ...(act ? [act] : []), Math.min(20, Math.max(1, limit))])
-            return { results: rows.map(({ text, ...r }) => ({ ...r, snippet: snippet(text, query), ...src(r) })) }
+            const picked = (act ? [act] : ids()).map((id) => ({ id, ...version(id, exact, asOf) }))
+            if (act && picked[0].error) return { ...picked[0], id: undefined }
+            const rows = new Map(picked.filter((p) => p.row).map((p) => [p.row.vid, p.row]))
+            const unavailable = picked.filter((p) => p.error).map(({ id, ...why }) => ({ act: id, ...why }))
+            // bm25 weighs words over all indexed versions, so history can shift the order of results, never which version they come from.
+            const hits = db.prepare(`SELECT p.id, p.vid, p.label, p.title, p.text FROM version_fts JOIN version_provisions p ON p.rowid = version_fts.rowid
+                WHERE version_fts MATCH ? AND p.vid IN (${[...rows].map(() => '?')}) ORDER BY bm25(version_fts), p.rowid LIMIT ?`).all(q, ...rows.keys(), Math.min(20, Math.max(1, limit)))
+            return { ...(asOf === undefined ? {} : { as_of: asOf }), results: hits.map(({ text, vid, ...r }) => {
+                const v = rows.get(vid)
+                return { id: r.id, act: v.act, label: r.label, title: r.title, citation: citation(v, r.id), snippet: snippet(text, query), ...src(v, asOf) }
+            }), ...(unavailable.length ? { unavailable } : {}) }
         },
-        get_provision: ({ id }) => {
-            const r = db.prepare('SELECT * FROM provisions WHERE id = ?').get(id)
-            if (r) return { ...r, ...src(r) }
-            const parts = db.prepare("SELECT id FROM provisions WHERE id LIKE ? ESCAPE '\\' ORDER BY rowid LIMIT 30").all(`${(id ?? '').replace(/[%_\\]/g, '\\$&')}.%`).map((x) => x.id)
-            return { error: parts.length ? `${id} sa delí na časti; celé cez get_article, alebo jednotlivo: ${parts.join(', ')}` : `Ustanovenie ${id} nie je v indexe. Použite search_law.` }
+        get_provision: ({ id: input, as_of: asOf }) => {
+            if (badDate(asOf)) return badDate(asOf)
+            const { id, row, ...why } = locate(input, asOf)
+            if (!row) return why
+            const r = one(row.vid, id)
+            if (r) return { ...r, act: row.act, citation: citation(row, id), ...src(row, asOf), ...origin(row) }
+            const kids = parts(row.vid, id).slice(0, 30).map((x) => x.id)
+            return kids.length ? { error: `${id} sa delí na časti; celé cez get_article, alebo jednotlivo: ${kids.join(', ')}` } : absent(id, row)
         },
-        get_article: ({ id }) => {
-            const rows = db.prepare("SELECT * FROM provisions WHERE id = ? OR id LIKE ? ESCAPE '\\' ORDER BY rowid").all(id, `${id.replace(/[%_\\]/g, '\\$&')}.%`)
-            return rows.length ? { id, provisions: rows.map((r) => ({ id: r.id, label: r.label, title: r.title, text: r.text })), ...src(rows[0]) } : { error: `${id} nie je v indexe.` }
+        get_article: ({ id: input, as_of: asOf }) => {
+            if (badDate(asOf)) return badDate(asOf)
+            const { id, row, ...why } = locate(input, asOf)
+            if (!row) return why
+            const provisions = [one(row.vid, id), ...parts(row.vid, id)].filter(Boolean)
+            return provisions.length ? { id, citation: citation(row, id), provisions, ...src(row, asOf), ...origin(row) } : absent(id, row)
         },
         applies_from: ({ act: input, year } = {}) => {
             const act = input && actId(input)
             if (input && !act) return badAct(input)
-            const acts = db.prepare('SELECT id, short, dates FROM acts').all().filter((a) => !act || a.id === act)
-            return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.id, short: a.short, ...d })))
+            const acts = ids().filter((id) => !act || id === act).map((id) => pickVersion(db, id, { now: clock() }).row).filter(Boolean)
+            return { dates: acts.flatMap((a) => JSON.parse(a.dates).map((d) => ({ act: a.act, short: a.short, ...d })))
                 .filter((d) => !year || d.date.startsWith(String(year))).sort((x, y) => x.date.localeCompare(y.date)) }
         },
         obligations_by_role: ({ role: input, act: actIn, query, limit = 25 }) => {
@@ -95,18 +160,25 @@ export function tools(db) {
             if (!role) return { error: `Neznáma rola „${input}“. Roly: ${ROLES.map((r) => `${r} (${ROLE_NAMES[r]})`).join('; ')}` }
             if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'obligations'").get()) return { error: 'Povinnosti ešte nie sú vyťažené: spustite npm run obligations (lokálny Ollama).' }
             const terms = (query?.match(/[\p{L}\p{N}]{3,}/gu) ?? []).map(fold)
-            const rows = db.prepare(`SELECT o.provision_id AS id, o.act, o.duty, o.quote, p.label, p.title FROM obligations o JOIN provisions p ON p.id = o.provision_id
-                WHERE o.role = ? ${act ? 'AND o.act = ?' : ''} ORDER BY o.rowid`).all(...[role, ...(act ? [act] : [])])
+            const rows = new Map(ids().filter((id) => !act || id === act).map((id) => [id, pickVersion(db, id, { now: clock() }).row]))
+            // Duties were extracted from the text current at that time: show only those the current text still states.
+            const all = db.prepare(`SELECT provision_id AS id, act, duty, quote FROM obligations WHERE role = ? ${act ? 'AND act = ?' : ''} ORDER BY rowid`).all(...[role, ...(act ? [act] : [])])
+                .map((o) => ({ ...o, p: rows.get(o.act) && one(rows.get(o.act).vid, o.id) }))
+            const valid = all.filter((o) => o.p && squash(o.p.text).includes(squash(o.quote)))
+            const found = valid.map(({ p, ...o }) => ({ ...o, label: p.label, title: p.title }))
                 .filter((r) => !terms.length || terms.some((t) => fold(`${r.duty} ${r.quote} ${r.title}`).includes(t)))
             const done = db.prepare(`SELECT count(*) c FROM obligations_done ${act ? 'WHERE provision_id LIKE ?' : ''}`).get(...(act ? [`${act}:%`] : [])).c
-            return { role: ROLE_NAMES[role], provisions_read: done, obligations: rows.slice(0, Math.min(50, limit)).map((r) => ({ ...r, ...src(r) })) }
+            return { role: ROLE_NAMES[role], provisions_read: done, ...(all.length > valid.length ? { outdated: all.length - valid.length } : {}),
+                obligations: found.slice(0, Math.min(50, limit)).map((r) => ({ ...r, ...src(rows.get(r.act)) })) }
         },
-        cite: ({ ids = [] }) => ({ citations: ids.slice(0, 30).map((id) => {
-            const r = db.prepare('SELECT id, act, label, text FROM provisions WHERE id = ?').get(id)
-            if (r) return { id, ok: true, label: r.label, start: r.text.slice(0, 200), ...src(r) }
-            const kids = db.prepare("SELECT id, act, label FROM provisions WHERE id LIKE ? ESCAPE '\\' ORDER BY rowid").all(`${id.replace(/[%_\\]/g, '\\$&')}.%`)
-            return kids.length ? { id, ok: true, label: kids[0].label.replace(/\s+(ods\.|bod|písm\.|\().*$/, ''), parts: kids.length, ...src(kids[0]) } : { id, ok: false }
-        }) }),
+        cite: ({ ids: inputs = [], as_of: asOf }) => badDate(asOf) ?? { citations: inputs.slice(0, 30).map((input) => {
+            const { id, row, ...why } = locate(input, asOf)
+            if (!row) return { id: input, ok: false, ...why }
+            const r = one(row.vid, id)
+            if (r) return { id: input, ok: true, label: r.label, start: r.text.slice(0, 200), citation: citation(row, id), ...src(row, asOf) }
+            const kids = parts(row.vid, id)
+            return kids.length ? { id: input, ok: true, label: kids[0].label.replace(/\s+(ods\.|bod|písm\.|\().*$/, ''), parts: kids.length, citation: citation(row, id), ...src(row, asOf) } : { id: input, ok: false, ...absent(id, row) }
+        }) },
     }
 }
 

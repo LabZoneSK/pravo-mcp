@@ -4,7 +4,7 @@
 // so the index never holds a duty the law does not state. Resumable: provisions already read are skipped.
 // Usage: OLLAMA_URL=http://localhost:11434 PRAVO_MODEL=qwen3.6:35b node src/obligations.mjs [--limit N] [--act id]
 import { parseArgs } from 'node:util'
-import { openDb } from './db.mjs'
+import { currentVids, openDb } from './db.mjs'
 
 export const ROLES = ['vyrobca', 'splnomocneny_zastupca', 'dovozca', 'distributor', 'hospodarsky_subjekt', 'poskytovatel_ai', 'nasadzujuci_subjekt', 'notifikovana_osoba', 'organ']
 export const ROLE_NAMES = { vyrobca: 'výrobca', splnomocneny_zastupca: 'splnomocnený zástupca', dovozca: 'dovozca', distributor: 'distribútor', hospodarsky_subjekt: 'hospodársky subjekt (výrobca, splnomocnený zástupca, dovozca alebo distribútor)',
@@ -21,7 +21,7 @@ Ak ustanovenie neukladá povinnosť žiadnej z rolí, vráť prázdny zoznam. Te
 const SCHEMA = { type: 'object', properties: { obligations: { type: 'array', items: { type: 'object', properties: {
     role: { type: 'string', enum: ROLES }, duty: { type: 'string' }, quote: { type: 'string' } }, required: ['role', 'duty', 'quote'] } } }, required: ['obligations'] }
 
-const squash = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
+export const squash = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
 // Pure: keep only obligations with a known role and a quote found verbatim (whitespace-insensitive) in the text.
 export const verified = (obs, text) => (obs ?? []).filter((o) => ROLES.includes(o.role) && squash(o.quote).length >= 15 && squash(text).includes(squash(o.quote)))
     .map((o) => ({ role: o.role, duty: squash(o.duty).slice(0, 300), quote: squash(o.quote) }))
@@ -44,8 +44,14 @@ async function main() {
     const db = openDb()
     schema(db)
     const model = process.env.PRAVO_MODEL ?? 'qwen3.6:35b'
-    const todo = db.prepare(`SELECT p.* FROM provisions p LEFT JOIN obligations_done d ON d.provision_id = p.id WHERE d.provision_id IS NULL ${values.act ? 'AND p.act = ?' : ''} ORDER BY p.rowid`)
-        .all(...(values.act ? [values.act] : [])).filter((p) => DUTY.test(p.text)).slice(0, Number(values.limit ?? Infinity))
+    const done = new Set(db.prepare('SELECT provision_id FROM obligations_done').all().map((r) => r.provision_id))
+    const quotes = db.prepare('SELECT quote FROM obligations WHERE provision_id = ?')
+    // Read again a provision whose text no longer holds a stored quote.
+    // ponytail: a changed text that keeps all quotes (or had no duty) is not re-read; store the version in obligations_done if that matters
+    const stale = (p) => quotes.all(p.id).some((o) => !squash(p.text).includes(o.quote))
+    const vids = currentVids(db)
+    const todo = db.prepare(`SELECT p.*, v.act FROM version_provisions p JOIN act_versions v ON v.vid = p.vid WHERE p.vid IN (${vids.map(() => '?')}) ORDER BY p.rowid`)
+        .all(...vids).filter((p) => (!values.act || p.act === values.act) && (!done.has(p.id) || stale(p)) && DUTY.test(p.text)).slice(0, Number(values.limit ?? Infinity))
     let n = 0
     for (const p of todo) {
         const obs = await extract(p).catch((err) => (console.error(`${p.id}: ${err.message}`), null))

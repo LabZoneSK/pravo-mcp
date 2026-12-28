@@ -4,7 +4,7 @@
 // model-extracted obligations, which miss the content lists (Annex IV A, V A, III 1.7.4.2). Output is a CSV the expert
 // labels: covered | missing | not_applicable | not_checkable, plus a verbatim quote from the customer document.
 // Usage: npm run -s checklist > eval/checklist-eu-2023-1230.csv
-import { openDb } from './db.mjs'
+import { openDb, pickVersion } from './db.mjs'
 
 const A = 'eu-2023-1230:'
 // [provision ids (continued parts joined), document, mode]: list = one row per top-level a)/1. item; lines = one row per line.
@@ -36,7 +36,8 @@ export function items(text) {
 }
 
 export function checklist(db) {
-    const get = (id) => db.prepare('SELECT text FROM provisions WHERE id = ?').get(A + id)?.text
+    const vid = pickVersion(db, A.slice(0, -1)).row?.vid ?? ''
+    const get = (id) => db.prepare('SELECT text FROM version_provisions WHERE vid = ? AND id = ?').get(vid, A + id)?.text
     return SOURCES.flatMap(([ids, doc, mode]) => {
         const missing = ids.filter((id) => !get(id))
         if (missing.length) throw new Error(`not in index: ${missing.join(', ')}`)

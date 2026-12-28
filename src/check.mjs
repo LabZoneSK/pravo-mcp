@@ -5,8 +5,8 @@
 // Usage: node src/check.mjs
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openDb } from './db.mjs'
-import { latestVersion } from './slovlex.mjs'
+import { openDb, pickVersion, today, versionsOf } from './db.mjs'
+import { versionList } from './slovlex.mjs'
 
 const ACTS = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'acts.json'), 'utf8'))
 const UA = { 'User-Agent': 'pravo-mcp (+https://github.com/LabZoneSK/pravo-mcp)' }
@@ -40,20 +40,38 @@ async function euAct(act) {
     return newer(act.version, cons, amend, baseCelex(act.celex))
 }
 
-async function skAct(act, indexed) {
+// Pure: indexed versions whose official bounds changed or that the official list no longer has. Unknown bounds are not news.
+export function drift(indexed, official) {
+    return indexed.filter((v) => v.effective_from).flatMap((v) => {
+        const o = official.find((x) => x.version === v.version)
+        if (!o) return [`verzia ${v.version} už nie je v oficiálnom zozname`]
+        return o.from === v.effective_from && o.to === v.effective_to ? [] : [`verzia ${v.version} má nové obdobie účinnosti ${o.from} až ${o.to ?? '…'}`]
+    })
+}
+
+async function skAct(act, indexed, versions) {
     const res = await fetch(`https://static.slov-lex.sk/static/SK/ZZ/${act.year}/${act.no}/`, { headers: UA, signal: AbortSignal.timeout(60000) })
     if (!res.ok) throw new Error(`${res.status} slov-lex`)
-    const v = latestVersion(await res.text())
-    const date = v && `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}`
-    return date && indexed && date > indexed ? [`nová verzia na Slov-lex od ${date}`] : []
+    const official = versionList(await res.text())
+    if (!official.length) throw new Error('empty version list')
+    const have = new Set(versions.map((v) => v.version))
+    const future = official.filter((v) => v.from > today() && !have.has(v.version))
+    if (future.length) console.log(`${act.id}: budúce verzie mimo indexu: ${future.map((v) => `${act.id}@${v.version}`).join(', ')} (npm run build -- <id@dátum>)`)
+    const date = official.map((v) => v.from).filter((d) => d && d <= today()).sort().at(-1)
+    return [...(date && indexed && date > indexed ? [`nová verzia na Slov-lex od ${date}`] : []), ...drift(versions, official)]
 }
 
 if (process.argv[1] === import.meta.filename) {
     const db = openDb()
     let found = 0
     for (const act of ACTS) {
-        const indexed = db.prepare('SELECT version FROM acts WHERE id = ?').get(act.id)?.version
-        const news = act.kind === 'eu' ? await euAct(act) : await skAct(act, indexed)
+        const indexed = pickVersion(db, act.id).row?.version
+        let news
+        try {
+            news = act.kind === 'eu' ? await euAct(act) : await skAct(act, indexed, versionsOf(db, act.id).filter((v) => v.listed))
+        } catch (err) {
+            news = [`kontrola zlyhala: ${err.message}`]
+        }
         found += news.length
         console.log(`${act.id} (index ${indexed ?? act.version ?? '?'}): ${news.length ? news.join('; ') : 'aktuálne'}`)
     }
