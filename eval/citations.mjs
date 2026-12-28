@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Frozen citation and retrieval check of the tax pilot (595/2003, 279/2024): right text, right version, or an explicit
-// refusal. It says nothing about tax interpretation.
-// Usage: node eval/tax-pilot.mjs          cases against the index
-//        node eval/tax-pilot.mjs --pdf    also every indexed tax provision against the binding PDFs (downloads; needs pdftotext)
+// Frozen citation and retrieval checks (tax-pilot.json, business-law.json): right text, right version, or an explicit
+// refusal. They say nothing about legal or tax interpretation.
+// Usage: node eval/citations.mjs                       cases against the index
+//        node eval/citations.mjs --pdf [act-id ...]    also every indexed provision of these acts (default: all acts named in
+//                                                      the cases) against the binding PDFs (downloads; needs pdftotext)
 import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,13 +12,13 @@ import { promisify } from 'node:util'
 import { openDb } from '../src/db.mjs'
 import { tools } from '../src/server.mjs'
 
-const spec = JSON.parse(readFileSync(join(import.meta.dirname, 'tax-pilot.json'), 'utf8'))
+const specs = ['tax-pilot', 'business-law'].map((name) => ({ name, ...JSON.parse(readFileSync(join(import.meta.dirname, `${name}.json`), 'utf8')) }))
+const cases = specs.flatMap((s) => s.cases)
 const db = openDb()
-const t = tools(db, { today: () => spec.today })
 let failed = 0
 
 // What is wrong with an answer; empty = passed.
-function problems(c) {
+function problems(c, t) {
     const answer = t[c.tool](c.args)
     const r = c.tool === 'cite' ? answer.citations[0] : answer
     const bad = []
@@ -26,6 +27,7 @@ function problems(c) {
         if (r.ok || r.text || r.provisions) bad.push('text returned with a refusal')
         return bad
     }
+    if (c.versions) return answer.citations.flatMap((x, i) => (x.ok && x.version === c.versions[i] ? [] : [`${x.id}: ${x.code ?? x.version}, expected ${c.versions[i]}`]))
     if (c.tool === 'search_law') {
         const ids = r.results.map((x) => x.id), acts = r.results.map((x) => x.act)
         for (const id of c.hits ?? []) if (!ids.includes(id)) bad.push(`missing ${id}`)
@@ -41,18 +43,24 @@ function problems(c) {
     for (const s of c.contains) if (!text.includes(s)) bad.push(`text lacks "${s}"`)
     for (const s of c.excludes ?? []) if (text.includes(s)) bad.push(`text contains "${s}"`)
     for (const s of c.within ?? []) if (!r.within?.text.includes(s)) bad.push(`context lacks "${s}"`)
+    for (const want of c.references ?? []) if (!r.references?.some((x) => x.id === want.id && x.status === want.status)) bad.push(`reference ${want.id} is not ${want.status}`)
+    if (c.incomplete && !r.incomplete) bad.push('not marked incomplete')
     return bad
 }
 
-for (const c of spec.cases) {
-    const bad = problems(c)
-    if (bad.length) failed += 1
-    console.log(`${bad.length ? 'FAIL' : 'ok  '} ${c.id} (${c.topic})${bad.length ? `: ${bad.join('; ')}` : ''}`)
+for (const spec of specs) {
+    const t = tools(db, { today: () => spec.today })
+    const before = failed
+    for (const c of spec.cases) {
+        const bad = problems(c, t)
+        if (bad.length) failed += 1
+        console.log(`${bad.length ? 'FAIL' : 'ok  '} ${c.id} (${c.topic})${bad.length ? `: ${bad.join('; ')}` : ''}`)
+    }
+    console.log(`${spec.name}: ${spec.cases.length - failed + before}/${spec.cases.length} passed`)
 }
-console.log(`cases: ${spec.cases.length - failed}/${spec.cases.length} passed`)
 
 // Compares without white space, hyphens and table bars: the PDF breaks lines and words, the HTML does not.
-const squeeze = (s) => s.replace(/[\s\-\u00ad–—|]+/g, '').replaceAll('²', '2')
+const squeeze = (s) => s.replace(/[\s\-\u00ad–—|]+/g, '').replaceAll('²', '2').replaceAll('³', '3')
 async function binding(v, dir) {
     const res = await fetch(v.binding_url, { signal: AbortSignal.timeout(120000) })
     if (!res.ok) throw new Error(`${res.status} ${v.binding_url}`)
@@ -64,7 +72,8 @@ async function binding(v, dir) {
 
 if (process.argv.includes('--pdf')) {
     const dir = mkdtempSync(join(tmpdir(), 'pravo-pdf-'))
-    const versions = t.list_acts({ domain: 'dane' }).flatMap((a) => a.versions.map((v) => ({ ...v, act: a.id })))
+    const named = process.argv.slice(process.argv.indexOf('--pdf') + 1)
+    const versions = tools(db).list_acts().filter((a) => a.id.startsWith('sk-') && (named.length ? named.includes(a.id) : JSON.stringify(cases).includes(a.id))).flatMap((a) => a.versions.map((v) => ({ ...v, act: a.id })))
     await Promise.all(versions.map(async (v) => {
         const pdf = await binding(v, dir)
         let windows = 0, split = 0
@@ -81,7 +90,7 @@ if (process.argv.includes('--pdf')) {
             }
         }
         const n = [...missing.values()].flat().length
-        const texts = spec.cases.filter((c) => c.version === v.version && JSON.stringify(c.args).includes(v.act)).flatMap((c) => [...c.contains, ...(c.within ?? [])])
+        const texts = cases.filter((c) => c.version === v.version && JSON.stringify(c.args).includes(v.act)).flatMap((c) => [...c.contains, ...(c.within ?? [])])
         const absent = texts.filter((s) => !pdf.includes(squeeze(s)))
         if (absent.length) failed += 1
         console.log(`${v.act} ${v.version}: ${windows} windows, ${windows - split - n} found, ${split} split by a page or cell break, ${n} not found; expected texts in PDF ${texts.length - absent.length}/${texts.length}`)

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 
 export const DB_PATH = process.env.PRAVO_DB ?? join(import.meta.dirname, '..', 'data', 'pravo.db')
-const SCHEMA = 3 // PRAGMA user_version; 0 = v0.2.0 and older (tables acts, provisions, provisions_fts); 2 = without COLUMNS
+const SCHEMA = 4 // PRAGMA user_version; 0 = v0.2.0 and older (tables acts, provisions, provisions_fts); 2 and 3 = without some COLUMNS
 
 const DDL = `CREATE TABLE act_versions (vid TEXT PRIMARY KEY, seq INTEGER NOT NULL, act TEXT NOT NULL, version TEXT NOT NULL, title TEXT, short TEXT,
     effective_from TEXT, effective_to TEXT, published TEXT, url TEXT, binding_url TEXT, dates TEXT NOT NULL, source_hash TEXT, content_hash TEXT NOT NULL,
@@ -17,9 +17,10 @@ CREATE VIRTUAL TABLE version_fts USING fts5(label, title, text, content='version
 CREATE TRIGGER version_provisions_no_update BEFORE UPDATE ON version_provisions BEGIN SELECT RAISE(ABORT, 'provisions are immutable'); END;
 CREATE TRIGGER version_provisions_no_delete BEFORE DELETE ON version_provisions BEGIN SELECT RAISE(ABORT, 'provisions are immutable'); END;`
 
-const COLUMNS = `ALTER TABLE act_versions ADD COLUMN domains TEXT NOT NULL DEFAULT '[]';
+// Columns added after format 2, by the format that brought them.
+const COLUMNS = { 3: `ALTER TABLE act_versions ADD COLUMN domains TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE act_versions ADD COLUMN unsupported TEXT NOT NULL DEFAULT '[]';
-ALTER TABLE version_provisions ADD COLUMN anchors TEXT;`
+ALTER TABLE version_provisions ADD COLUMN anchors TEXT;`, 4: 'ALTER TABLE version_provisions ADD COLUMN refs TEXT;' }
 
 function transaction(db, fn) {
     db.exec('BEGIN IMMEDIATE')
@@ -42,7 +43,7 @@ export function openDb(path = DB_PATH) {
         const from = userVersion(db)
         if (from === SCHEMA) return // another process was first
         if (from < 2) db.exec(DDL)
-        db.exec(COLUMNS)
+        for (const [format, sql] of Object.entries(COLUMNS)) if (from < format) db.exec(sql)
         // Older index: copy it in with unknown bounds; the old tables stay as they are.
         if (from < 2 && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'acts'").get()) {
             for (const a of db.prepare('SELECT * FROM acts ORDER BY id').all()) {
@@ -64,7 +65,7 @@ function insert(db, act, provisions) {
         if (seen.has(id)) throw new Error(`${act.id}: duplicate provision id ${id}`)
         seen.add(id)
     }
-    const hash = sha(JSON.stringify(provisions.map((p) => [p.id, p.label, p.title, p.text, ...(p.anchors ? [p.anchors] : [])])))
+    const hash = sha(JSON.stringify(provisions.map((p) => [p.id, p.label, p.title, p.text, ...(p.anchors ? [p.anchors] : []), ...(p.refs ? [p.refs] : [])])))
     const vid = `${act.id}@${act.version}+${hash.slice(0, 12)}`
     const now = new Date().toISOString()
     const known = db.prepare('SELECT 1 FROM act_versions WHERE vid = ?').get(vid)
@@ -77,9 +78,9 @@ function insert(db, act, provisions) {
         .run(vid, act.id, act.version, act.title ?? null, act.short ?? null, act.effective_from ?? null, act.effective_to ?? null, act.published ?? null, act.url ?? null, act.binding_url ?? act.url ?? null,
             JSON.stringify(act.dates ?? []), act.source_hash ?? null, hash, act.provenance ?? null, act.coverage ?? null, JSON.stringify(act.domains ?? []), JSON.stringify(act.unsupported ?? []), act.indexed_at ?? now, act.checked_at ?? now)
     if (known) return
-    const ins = db.prepare('INSERT INTO version_provisions (vid, id, label, title, text, anchors) VALUES (?, ?, ?, ?, ?, ?)')
+    const ins = db.prepare('INSERT INTO version_provisions (vid, id, label, title, text, anchors, refs) VALUES (?, ?, ?, ?, ?, ?, ?)')
     const fts = db.prepare('INSERT INTO version_fts (rowid, label, title, text) VALUES (?, ?, ?, ?)')
-    for (const p of provisions) fts.run(ins.run(vid, p.id, p.label, p.title, p.text, p.anchors ? JSON.stringify(p.anchors) : null).lastInsertRowid, p.label, p.title, p.text)
+    for (const p of provisions) fts.run(ins.run(vid, p.id, p.label, p.title, p.text, p.anchors ? JSON.stringify(p.anchors) : null, p.refs ? JSON.stringify(p.refs) : null).lastInsertRowid, p.label, p.title, p.text)
 }
 
 // Stores several versions of acts in one transaction: all or nothing. official: the source's current version list
