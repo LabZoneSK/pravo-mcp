@@ -5,14 +5,23 @@
   "type": "module",
   "license": "MIT",
   "author": "LabZone s.r.o. (https://www.labzone.tech)",
-  "bin": { "pravo-mcp": "src/server.mjs" },
-  "engines": { "node": ">=22.13" },
+  "bin": {
+    "pravo-mcp": "src/server.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "node --no-warnings src/build.mjs",
     "start": "node --no-warnings src/server.mjs",
+    "start:http": "node --no-warnings src/http.mjs",
     "check": "node --no-warnings src/check.mjs",
     "obligations": "node --no-warnings src/obligations.mjs",
     "checklist": "node --no-warnings src/checklist.mjs",
     "test": "node --no-warnings --test"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "hono": "^5.0.6"
   }
 }
