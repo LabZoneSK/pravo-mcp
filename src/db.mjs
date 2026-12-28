@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 
 export const DB_PATH = process.env.PRAVO_DB ?? join(import.meta.dirname, '..', 'data', 'pravo.db')
-const SCHEMA = 2 // PRAGMA user_version; 0 = v0.2.0 and older (tables acts, provisions, provisions_fts)
+const SCHEMA = 3 // PRAGMA user_version; 0 = v0.2.0 and older (tables acts, provisions, provisions_fts); 2 = without COLUMNS
 
 const DDL = `CREATE TABLE act_versions (vid TEXT PRIMARY KEY, seq INTEGER NOT NULL, act TEXT NOT NULL, version TEXT NOT NULL, title TEXT, short TEXT,
     effective_from TEXT, effective_to TEXT, published TEXT, url TEXT, binding_url TEXT, dates TEXT NOT NULL, source_hash TEXT, content_hash TEXT NOT NULL,
@@ -16,6 +16,10 @@ CREATE INDEX version_provisions_id ON version_provisions (id);
 CREATE VIRTUAL TABLE version_fts USING fts5(label, title, text, content='version_provisions', content_rowid='rowid', tokenize='trigram remove_diacritics 1');
 CREATE TRIGGER version_provisions_no_update BEFORE UPDATE ON version_provisions BEGIN SELECT RAISE(ABORT, 'provisions are immutable'); END;
 CREATE TRIGGER version_provisions_no_delete BEFORE DELETE ON version_provisions BEGIN SELECT RAISE(ABORT, 'provisions are immutable'); END;`
+
+const COLUMNS = `ALTER TABLE act_versions ADD COLUMN domains TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE act_versions ADD COLUMN unsupported TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE version_provisions ADD COLUMN anchors TEXT;`
 
 function transaction(db, fn) {
     db.exec('BEGIN IMMEDIATE')
@@ -35,10 +39,12 @@ export function openDb(path = DB_PATH) {
     db.exec('PRAGMA busy_timeout = 10000')
     if (userVersion(db) > SCHEMA) throw new Error(`${path}: index format ${userVersion(db)} is newer than this pravo-mcp (${SCHEMA}); update pravo-mcp`)
     if (userVersion(db) < SCHEMA) transaction(db, () => {
-        if (userVersion(db) === SCHEMA) return // another process was first
-        db.exec(DDL)
+        const from = userVersion(db)
+        if (from === SCHEMA) return // another process was first
+        if (from < 2) db.exec(DDL)
+        db.exec(COLUMNS)
         // Older index: copy it in with unknown bounds; the old tables stay as they are.
-        if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'acts'").get()) {
+        if (from < 2 && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'acts'").get()) {
             for (const a of db.prepare('SELECT * FROM acts ORDER BY id').all()) {
                 const provisions = db.prepare('SELECT id, label, title, text FROM provisions WHERE act = ? ORDER BY rowid').all(a.id)
                 if (provisions.length) insert(db, { ...a, dates: JSON.parse(a.dates ?? '[]'), provenance: 'index v0.2.0 alebo starší', indexed_at: a.built_at, checked_at: a.built_at }, provisions)
@@ -58,22 +64,22 @@ function insert(db, act, provisions) {
         if (seen.has(id)) throw new Error(`${act.id}: duplicate provision id ${id}`)
         seen.add(id)
     }
-    const hash = sha(JSON.stringify(provisions.map((p) => [p.id, p.label, p.title, p.text])))
+    const hash = sha(JSON.stringify(provisions.map((p) => [p.id, p.label, p.title, p.text, ...(p.anchors ? [p.anchors] : [])])))
     const vid = `${act.id}@${act.version}+${hash.slice(0, 12)}`
     const now = new Date().toISOString()
     const known = db.prepare('SELECT 1 FROM act_versions WHERE vid = ?').get(vid)
     // Same text again: only metadata (bounds, links, last check) is refreshed; indexed_at stays.
-    db.prepare(`INSERT INTO act_versions (vid, seq, act, version, title, short, effective_from, effective_to, published, url, binding_url, dates, source_hash, content_hash, provenance, coverage, indexed_at, checked_at)
-        VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM act_versions), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    db.prepare(`INSERT INTO act_versions (vid, seq, act, version, title, short, effective_from, effective_to, published, url, binding_url, dates, source_hash, content_hash, provenance, coverage, domains, unsupported, indexed_at, checked_at)
+        VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM act_versions), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (vid) DO UPDATE SET seq = excluded.seq, title = excluded.title, short = excluded.short, effective_from = excluded.effective_from, effective_to = excluded.effective_to,
             published = coalesce(excluded.published, published), url = excluded.url, binding_url = excluded.binding_url, dates = excluded.dates, source_hash = coalesce(source_hash, excluded.source_hash),
-            provenance = excluded.provenance, coverage = excluded.coverage, listed = 1, checked_at = excluded.checked_at`)
+            provenance = excluded.provenance, coverage = excluded.coverage, domains = excluded.domains, unsupported = excluded.unsupported, listed = 1, checked_at = excluded.checked_at`)
         .run(vid, act.id, act.version, act.title ?? null, act.short ?? null, act.effective_from ?? null, act.effective_to ?? null, act.published ?? null, act.url ?? null, act.binding_url ?? act.url ?? null,
-            JSON.stringify(act.dates ?? []), act.source_hash ?? null, hash, act.provenance ?? null, act.coverage ?? null, act.indexed_at ?? now, act.checked_at ?? now)
+            JSON.stringify(act.dates ?? []), act.source_hash ?? null, hash, act.provenance ?? null, act.coverage ?? null, JSON.stringify(act.domains ?? []), JSON.stringify(act.unsupported ?? []), act.indexed_at ?? now, act.checked_at ?? now)
     if (known) return
-    const ins = db.prepare('INSERT INTO version_provisions (vid, id, label, title, text) VALUES (?, ?, ?, ?, ?)')
+    const ins = db.prepare('INSERT INTO version_provisions (vid, id, label, title, text, anchors) VALUES (?, ?, ?, ?, ?, ?)')
     const fts = db.prepare('INSERT INTO version_fts (rowid, label, title, text) VALUES (?, ?, ?, ?)')
-    for (const p of provisions) fts.run(ins.run(vid, p.id, p.label, p.title, p.text).lastInsertRowid, p.label, p.title, p.text)
+    for (const p of provisions) fts.run(ins.run(vid, p.id, p.label, p.title, p.text, p.anchors ? JSON.stringify(p.anchors) : null).lastInsertRowid, p.label, p.title, p.text)
 }
 
 // Stores several versions of acts in one transaction: all or nothing. official: the source's current version list

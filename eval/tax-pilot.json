@@ -1,0 +1,32 @@
+{
+  "frozen": "2026-12-28",
+  "today": "2026-12-28",
+  "labels": "Očakávané texty overené strojovo voči záväznému PDF; kontrola odborníkom: zatiaľ nie.",
+  "cases": [
+    { "id": "ftt-payer-2025", "topic": "zmenený text", "tool": "get_provision", "args": { "id": "sk-2024-279:§3.ods1", "as_of": "2025-12-31" }, "version": "2025-06-30", "contains": ["Daňovníkom je fyzická osoba – podnikateľ, právnická osoba alebo organizačná zložka"] },
+    { "id": "ftt-payer-2026", "topic": "zmenený text", "tool": "get_provision", "args": { "id": "sk-2024-279:§3.ods1", "as_of": "2026-01-01" }, "version": "2026-01-01", "contains": ["Daňovníkom je právnická osoba, ktorá vykonáva finančné transakcie"], "excludes": ["fyzická osoba – podnikateľ"] },
+    { "id": "ftt-transition", "topic": "prechodné ustanovenie", "tool": "get_article", "args": { "id": "sk-2024-279:§14", "as_of": "2026-06-01" }, "version": "2026-01-01", "contains": ["Ustanovenie § 3 ods. 1 v znení účinnom od 1. januára 2026 sa uplatní na zdaňovacie obdobia"] },
+    { "id": "ftt-last-period-before", "topic": "ustanovenie ešte neexistuje", "tool": "cite", "args": { "ids": ["sk-2024-279:§9.ods4"], "as_of": "2026-12-16" }, "code": "not_in_version" },
+    { "id": "ftt-last-period-after", "topic": "vložené ustanovenie", "tool": "cite", "args": { "ids": ["sk-2024-279:§9.ods4"], "as_of": "2026-12-17" }, "version": "2026-12-17", "contains": ["odseku 1 je december 2027", "odseku 2 je kalendárny rok 2027"] },
+    { "id": "ftt-exception-letter", "topic": "výnimka, písmeno", "tool": "get_provision", "args": { "id": "sk-2024-279:§4.ods2.pismu", "as_of": "2026-12-28" }, "version": "2026-12-17", "contains": ["platobná operácia vykonaná platobnou kartou,27) okrem platobnej operácie, ktorou je výber finančných prostriedkov v hotovosti"], "within": ["Predmetom dane nie je finančná transakcia, ktorou je"] },
+    { "id": "ftt-point", "topic": "bod v písmene", "tool": "get_provision", "args": { "id": "sk-2024-279:§4.ods1.pisma.bod3", "as_of": "2026-12-28" }, "version": "2026-12-17", "contains": ["daňovníka s obmedzenou daňovou povinnosťou, ak je táto finančná transakcia vykonaná v súvislosti s činnosťou stálej prevádzkarne"], "within": ["finančná transakcia, pri ktorej dochádza k odpísaniu sumy finančných prostriedkov z platobného účtu"] },
+    { "id": "ftt-crossref-changed", "topic": "krížový odkaz", "tool": "get_provision", "args": { "id": "sk-2024-279:§9.ods3", "as_of": "2026-06-01" }, "version": "2026-01-01", "contains": ["podľa § 3 ods. 3 písm. d) je kalendárny mesiac"], "excludes": ["štvrtého bodu"] },
+    { "id": "ftt-effect-article", "topic": "účinnosť", "tool": "get_article", "args": { "id": "sk-2024-279:cl4", "as_of": "2025-07-01" }, "version": "2025-06-30", "contains": ["Tento zákon nadobúda účinnosť 1. januára 2025."] },
+    { "id": "ftt-not-indexed", "topic": "chýbajúce pokrytie", "tool": "cite", "args": { "ids": ["sk-2024-279:§3.ods1"], "as_of": "2025-02-01" }, "code": "no_coverage" },
+    { "id": "ftt-repealed-subsection", "topic": "zrušené číslo odseku", "tool": "get_provision", "args": { "id": "sk-2024-279:§12.ods7", "as_of": "2026-06-01" }, "code": "not_in_version" },
+    { "id": "it-deduction-2026", "topic": "zmenený text", "tool": "get_provision", "args": { "id": "sk-2003-595:§11.ods1", "as_of": "2026-06-01" }, "version": "2026-01-01", "contains": ["uvedené v odsekoch 2, 3 a 8."], "excludes": ["8 a 13"] },
+    { "id": "it-deduction-2027", "topic": "budúce znenie", "tool": "get_provision", "args": { "id": "sk-2003-595:§11.ods1", "as_of": "2027-01-01" }, "version": "2027-01-01", "contains": ["uvedené v odsekoch 2, 3, 8 a 13."] },
+    { "id": "it-future-not-current", "topic": "budúce ustanovenie bez dátumu", "tool": "get_provision", "args": { "id": "sk-2003-595:§26.ods16" }, "code": "not_in_version" },
+    { "id": "it-one-day-version", "topic": "jednodňové znenie", "tool": "get_provision", "args": { "id": "sk-2003-595:§9.ods6", "as_of": "2026-12-31" }, "version": "2026-12-31", "contains": ["Na účely § 9 ods. 1 písm. t) sa zohľadňuje suma zodpovedajúca úhrnu častí príspevku"] },
+    { "id": "it-transition-2027", "topic": "prechodné ustanovenie", "tool": "get_article", "args": { "id": "sk-2003-595:§52zzzo", "as_of": "2027-01-01" }, "version": "2027-01-01", "contains": ["Ustanovenie § 26 ods. 16 v znení účinnom od 1. januára 2027 sa prvýkrát použije za zdaňovacie obdobie"] },
+    { "id": "it-table", "topic": "tabuľka", "tool": "get_provision", "args": { "id": "sk-2003-595:§26.ods1", "as_of": "2026-06-01" }, "version": "2026-01-01", "contains": ["Odpisová skupina | Doba odpisovania", "0 | 2 roky", "1 | 4 roky"] },
+    { "id": "it-annex-pdf-only", "topic": "nepodporená časť", "tool": "cite", "args": { "ids": ["sk-2003-595:priloha1"], "as_of": "2026-06-01" }, "code": "unsupported" },
+    { "id": "it-invalid-date", "topic": "neplatný dátum", "tool": "get_provision", "args": { "id": "sk-2003-595:§11.ods1", "as_of": "2026-02-30" }, "code": "invalid_date" },
+    { "id": "search-tax-domain", "topic": "hľadanie v oblasti", "tool": "search_law", "args": { "query": "platobnou kartou výber hotovosti", "domain": "dane", "as_of": "2026-12-28" }, "hits": ["sk-2024-279:§4.ods2"], "only": ["sk-2003-595", "sk-2024-279"] },
+    { "id": "search-cross-domain", "topic": "hľadanie naprieč oblasťami", "tool": "search_law", "args": { "query": "výrobca strojového zariadenia návod na použitie", "limit": 20 }, "hit_acts": ["eu-2023-1230", "sk-2008-436"] },
+    { "id": "search-tax-and-product", "topic": "hľadanie naprieč oblasťami", "tool": "search_law", "args": { "query": "daň z finančných transakcií alebo označenie CE", "limit": 20 }, "hit_acts": ["sk-2024-279", "sk-2018-56"] },
+    { "id": "search-exception-short", "topic": "výnimka v dlhom odseku", "tool": "search_law", "args": { "query": "notárska úschova predmetom dane", "domain": "dane" }, "hits": ["sk-2024-279:§4.ods2"], "only": ["sk-2003-595", "sk-2024-279"] },
+    { "id": "search-crypto", "topic": "výnimka v dlhom odseku", "tool": "search_law", "args": { "query": "kryptoaktív obchodovanie na vlastný účet", "domain": "dane" }, "hits": ["sk-2024-279:§4.ods2"], "only": ["sk-2003-595", "sk-2024-279"] },
+    { "id": "search-old-wording", "topic": "hľadanie v minulom znení", "tool": "search_law", "args": { "query": "fyzická osoba podnikateľ organizačná zložka daňovníkom", "act": "279/2024", "as_of": "2025-12-01" }, "hits": ["sk-2024-279:§3.ods1"], "only_version": "2025-06-30" }
+  ]
+}

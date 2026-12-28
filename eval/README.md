@@ -63,3 +63,34 @@ It doesn't say the product complies or doesn't. It isn't legal advice. Dates and
   On the machine with Ollama, `npm run obligations -- --act eu-2023-1230` re-runs only those.
 - `DUTY` in `src/obligations.mjs` doesn't match "obsahuje" or "zahŕňa", so content lists (what a document *contains*) never go to the model.
   That doesn't matter for this eval, which uses the checklist, but `obligations_by_role` undercounts them.
+
+## Daňový pilot
+
+Zákony 595/2003 a 279/2024 Z. z.: správny text správneho znenia, alebo výslovné odmietnutie. Nehodnotí sa výklad ani uplatnenie na daňovníka.
+
+```bash
+npm run build -- sk-2003-595 sk-2024-279
+node eval/tax-pilot.mjs --pdf     # --pdf sťahuje záväzné PDF a potrebuje pdftotext (poppler)
+```
+
+`tax-pilot.json` má 25 prípadov s dátumom zmrazenia: zmenené, vložené a zrušené ustanovenia, jednodňové a budúce znenie, prechodné
+ustanovenia, výnimky v písmenách, body, krížový odkaz, tabuľka, chýbajúce pokrytie, neplatný dátum a hľadanie v oblasti aj naprieč nimi.
+
+Výsledok 28. 12. 2026:
+
+| Kontrola | Výsledok |
+|---|---|
+| Prípady | 25/25; citácie s nesprávnym dátumom 0, vymyslený text 0 |
+| Z toho odmietnutia (správne bez textu) | 6: mimo pokrytia 1, ustanovenie v znení nie je 3, len v PDF 1, neplatný dátum 1 |
+| Očakávané texty nájdené v záväznom PDF | 18/18 |
+| Všetky ustanovenia oproti PDF (6 znení, úseky po 60 znakoch) | 64 868 úsekov: 64 299 nájdených, 565 rozdelených koncom strany alebo bunkou, 4 nenájdené |
+
+Štyri nenájdené úseky sú v jednej tabuľke (595/2003 § 30e ods. 1), ktorej bunky PDF zalamuje v inom poradí. Opačným smerom (riadky PDF,
+ktoré index nemá) chýbali len názvy častí, úvodná veta, tiráž a prílohy č. 1 a 3, ktoré index hlási ako `unsupported`.
+
+Prvý beh mal 20/22. Jeden prípad bol zle označený (zákon 56/2018 pri otázke na stroje, správne je 436/2008), druhý odhalil chybu: výnimka
+v dlhom § 4 ods. 2 zákona 279/2024 sa vo vyhľadávaní stratila. Z troch doplnených prípadov dva zlyhali na inom tvare slova. Opravilo sa
+poradie výsledkov, nie prípady; jeden očakávaný úryvok sa skrátil, lebo ho v PDF delí koniec strany. Vyhľadávanie sa teda na týchto
+prípadoch ladilo, nie je to nezávislý odhad úspešnosti.
+
+**Zatiaľ chýba:** kontrola prípadov odborníkom (daňový poradca). Očakávané texty sú overené len strojovo voči PDF.

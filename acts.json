@@ -39,6 +39,10 @@
         "what": "Smernica 2006/42/ES sa zrušuje; výrobky uvedené na trh podľa nej pred týmto dátumom sa smú ďalej sprístupňovať",
         "source": "eu-2023-1230:art51.par2"
       }
+    ],
+    "domains": [
+      "strojové zariadenia",
+      "bezpečnosť výrobkov"
     ]
   },
   {
@@ -86,6 +90,9 @@
         "what": "Kapitola III oddiely 1 až 3 pre vysokorizikové systémy AI podľa čl. 6 ods. 1 a prílohy I",
         "source": "eu-2024-1689:art113"
       }
+    ],
+    "domains": [
+      "umelá inteligencia"
     ]
   },
   {
@@ -94,7 +101,10 @@
     "year": 2018,
     "no": 56,
     "title": "Zákon č. 56/2018 Z. z. o posudzovaní zhody výrobku, sprístupňovaní určeného výrobku na trhu a o dohľade nad určeným výrobkom",
-    "short": "Zákon 56/2018"
+    "short": "Zákon 56/2018",
+    "domains": [
+      "bezpečnosť výrobkov"
+    ]
   },
   {
     "id": "sk-2008-436",
@@ -102,7 +112,11 @@
     "year": 2008,
     "no": 436,
     "title": "Nariadenie vlády č. 436/2008 Z. z., ktorým sa ustanovujú podrobnosti o technických požiadavkách a postupoch posudzovania zhody, ktoré sa vzťahujú na strojové zariadenia",
-    "short": "NV 436/2008 o strojových zariadeniach"
+    "short": "NV 436/2008 o strojových zariadeniach",
+    "domains": [
+      "strojové zariadenia",
+      "bezpečnosť výrobkov"
+    ]
   },
   {
     "id": "sk-2025-83",
@@ -110,6 +124,42 @@
     "year": 2025,
     "no": 83,
     "title": "Zákon č. 83/2025 Z. z. o všeobecnej bezpečnosti výrobkov",
-    "short": "Zákon 83/2025"
+    "short": "Zákon 83/2025",
+    "domains": [
+      "bezpečnosť výrobkov"
+    ]
+  },
+  {
+    "id": "sk-2003-595",
+    "kind": "sk",
+    "year": 2003,
+    "no": 595,
+    "title": "Zákon č. 595/2003 Z. z. o dani z príjmov",
+    "short": "Zákon 595/2003 o dani z príjmov",
+    "domains": [
+      "dane"
+    ],
+    "versions": [
+      "2026-01-01",
+      "2026-12-31",
+      "2027-01-01"
+    ]
+  },
+  {
+    "id": "sk-2024-279",
+    "kind": "sk",
+    "year": 2024,
+    "no": 279,
+    "title": "Zákon č. 279/2024 Z. z. o dani z finančných transakcií a o zmene a doplnení niektorých zákonov",
+    "short": "Zákon 279/2024 o dani z finančných transakcií",
+    "domains": [
+      "dane",
+      "platobné služby"
+    ],
+    "versions": [
+      "2025-06-30",
+      "2026-01-01",
+      "2026-12-17"
+    ]
   }
 ]

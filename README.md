@@ -2,8 +2,8 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/labzonesk-pravo-mcp-nqsn79?v=3eceeb543caa14e486e1eb21b16553ca)](https://m8ven.ai/mcp/labzonesk-pravo-mcp-nqsn79?s=readme)
 
-Lokálny MCP server nad európskym a slovenským právom pre výrobcov: nariadenie o strojových zariadeniach, AI Act
-a súvisiace slovenské predpisy. Po slovensky, s citáciou článku a odseku. Beží na vašom počítači, bez cloudu.
+Lokálny MCP server nad európskym a slovenským právom pre výrobcov: nariadenie o strojových zariadeniach, AI Act,
+súvisiace slovenské predpisy a pilotne daň z príjmov a daň z finančných transakcií. Po slovensky, s citáciou článku a odseku. Beží na vašom počítači, bez cloudu.
 
 *A local MCP server over EU and Slovak law for manufacturers (Machinery Regulation, AI Act, Slovak product acts),
 in Slovak, with article- and paragraph-level citations. Runs on your machine. English below.*
@@ -20,6 +20,10 @@ in Slovak, with article- and paragraph-level citations. Runs on your machine. En
 | Zákon 56/2018 Z. z. o posudzovaní zhody výrobku | static.slov-lex.sk | posledná platná verzia pri zostavení |
 | Nariadenie vlády 436/2008 Z. z. o strojových zariadeniach | static.slov-lex.sk | posledná platná verzia pri zostavení |
 | Zákon 83/2025 Z. z. o všeobecnej bezpečnosti výrobkov | static.slov-lex.sk | posledná platná verzia pri zostavení |
+| Zákon 595/2003 Z. z. o dani z príjmov (pilot) | static.slov-lex.sk | znenia od 1. 1. 2026, 31. 12. 2026 a 1. 1. 2027 |
+| Zákon 279/2024 Z. z. o dani z finančných transakcií (pilot) | static.slov-lex.sk | znenia od 30. 6. 2025, 1. 1. 2026 a 17. 12. 2026 |
+
+Daňové predpisy sú v indexe zostavenom cez `npm run build`; vydanie v0.2.0 ich neobsahuje.
 
 Kľúčové dátumy: nariadenie o strojových zariadeniach sa uplatňuje od **20. 1. 2027** (čl. 54, niektoré články skôr);
 AI Act: čl. 4 gramotnosť od 2. 2. 2025, vysokorizikové systémy podľa prílohy III od 2. 12. 2027 a podľa prílohy I
@@ -67,9 +71,29 @@ Index drží viac znení toho istého predpisu vedľa seba a uložený text nikd
 (uplatňovanie jednotlivých častí). `checked_at` je posledné overenie zdroja; na neskorší dátum upozorní `warning`.
 
 Obmedzenia: znenia predpisov EÚ majú vždy `unknown_bounds` (konsolidácia nedokazuje účinnosť), takže s `as_of` sa necitujú;
-použite otázku bez dátumu alebo `version_id` a `applies_from`. Zo Slov-lexu sa indexuje len text paragrafov, bez príloh a poznámok pod čiarou.
+použite otázku bez dátumu alebo `version_id` a `applies_from`.
 Účinnosť znenia nehovorí, či sa ustanovenie na váš prípad vzťahuje; prechodné ustanovenia treba čítať. Povinnosti podľa rolí
 sú len k aktuálnemu zneniu; tie, ktorých úryvok v ňom už nie je, sa nevracajú a počíta ich `outdated`.
+
+## Oblasti a slovenské predpisy
+
+`list_acts` a `search_law` prijímajú nepovinné `domain` (napr. `dane`, `bezpečnosť výrobkov`; bez ohľadu na diakritiku), aj spolu s `act`.
+Bez neho sa hľadá v celom indexe. Predpis môže mať viac oblastí (`domains`).
+
+Id v slovenských predpisoch: `§4.ods2` (paragraf a odsek), `§4.ods2.pismu`, `§4.ods1.pisma.bod3` (písmeno, bod), `cl4` (článok),
+`priloha2` (príloha), `pozn27a` (poznámka pod čiarou; v texte je ako `27a)`). Písmeno a bod vrátia presné znenie a v `within` celý
+odsek, lebo úvodná veta alebo výnimka z neho môže meniť význam. `search_law` v `match` ukáže písmeno, ktoré otázke zodpovedá najviac.
+
+Čo index nemá:
+
+- **Prílohy, ktoré sú len v PDF.** Pri 595/2003 je to príloha č. 1 (zaradenie majetku do odpisových skupín) a č. 3. `get_provision`
+  a `cite` vrátia kód `unsupported` s odkazom na PDF; `search_law` ich pri nájdenom predpise vypíše v `coverage_gaps`.
+- Názvy častí zákona, úvodná veta a podpisy. Poznámky, na ktoré už žiadny text neodkazuje, sa vynechávajú; záväzné PDF ich nemá.
+- Iné znenia než v tabuľke (ďalšie cez `npm run build -- sk-2003-595@RRRR-MM-DD`) a usmernenia finančnej správy.
+- Vyhľadávanie je podľa slov, nie významu: iný výraz pre tú istú vec nenájde. Prázdny výsledok nie je dôkaz, že úprava neexistuje.
+
+Overenie pilotu: `node eval/tax-pilot.mjs` (25 zmrazených prípadov), s `--pdf` aj porovnanie všetkých daňových ustanovení so záväznými
+PDF. Výsledky a postup: [`eval/README.md`](eval/README.md#daňový-pilot). Overuje sa citácia a vyhľadanie, nie výklad daní.
 
 ## Inštalácia
 
@@ -133,8 +157,8 @@ Príklady otázok: *„Aké povinnosti má výrobca strojového zariadenia podľ
 
 A read-only, local MCP server (stdio) over the Machinery Regulation (EU) 2023/1230, the AI Act (EU) 2024/1689 as
 amended by 2026/1744, and three Slovak acts. Texts come from official sources (EU Publications Office Cellar in Formex,
-Slov-lex), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
+Slov-lex; two Slovak tax acts, 595/2003 and 279/2024, as a pilot), are parsed into provisions with stable ids (`eu-2024-1689:art4.par1`, `sk-2018-56:§2.ods1`) and indexed in
 SQLite FTS5 (diacritics-insensitive). Tools: `list_acts`, `search_law`, `get_provision`, `get_article`, `applies_from`,
-`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release; `npm run check` reports newer consolidations, amending acts and Slov-lex versions (exit 1). Several versions of an act coexist and are never overwritten. Optional `as_of` (YYYY-MM-DD) on `list_acts`, `search_law`, `get_provision`, `get_article` and `cite` returns only the version whose known bounds contain that date, otherwise an error `code`, never a substitute; `citation` pins the exact text and stays checkable after a refresh. EU consolidations have unknown bounds, so dated requests decline them. Add a Slovak version with `npm run build -- sk-2018-56@2026-01-01`. Assistants should verify every citation with `cite` before answering. Not legal advice.
+`cite`, `obligations_by_role` (duties per role, extracted by a local model, each quote verified verbatim against the text). A prebuilt index (`pravo.db.gz`) is attached to each release; `npm run check` reports newer consolidations, amending acts and Slov-lex versions (exit 1). Several versions of an act coexist and are never overwritten. Optional `as_of` (YYYY-MM-DD) on `list_acts`, `search_law`, `get_provision`, `get_article` and `cite` returns only the version whose known bounds contain that date, otherwise an error `code`, never a substitute; `citation` pins the exact text and stays checkable after a refresh. EU consolidations have unknown bounds, so dated requests decline them. `domain` filters `list_acts` and `search_law`; annexes published only as PDF answer `unsupported` with a link. Add a Slovak version with `npm run build -- sk-2018-56@2026-01-01`. Assistants should verify every citation with `cite` before answering. Not legal advice.
 
 Built by [LabZone](https://www.labzone.tech) — AI on your documents and data, local when it must be.

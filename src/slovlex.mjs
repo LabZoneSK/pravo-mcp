@@ -1,35 +1,112 @@
-// Slov-lex static HTML (static.slov-lex.sk) -> provisions per paragraph (§) and subsection (odsek), letters inside.
-// The HTML is informative; the binding text is the PDF the page links to. Pure, no dependencies.
+// Slov-lex static HTML (static.slov-lex.sk) -> provisions: paragraph (§) and subsection (odsek) with letters and points
+// inside, amending and final articles (Čl.), annexes and footnotes. The HTML is informative; the binding text is the PDF
+// the page links to. Pure, no dependencies.
 
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' }
-const clean = (s) => s.replace(/<[^>]+>/g, '').replace(/&(#\d+|[a-z]+);/g, (m, e) => (e[0] === '#' ? String.fromCodePoint(Number(e.slice(1))) : ENT[e] ?? m))
-    .replace(/\s+/g, ' ').trim()
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+const decode = (s) => s.replace(/&(#\d+|[a-z]+);/g, (m, e) => (e[0] === '#' ? String.fromCodePoint(Number(e.slice(1))) : ENT[e] ?? m))
+const CELL = '\u0001', ROW = '\u0002' // table marks that survive whitespace folding
+const fold = (s) => decode(s).replace(/\s+/g, ' ').replace(/ ?\u0001 ?(?=\u0002|$)/g, '').replace(/ ?\u0001 ?/g, ' | ').replace(/ ?\u0002 ?/g, '\n').trim()
 
-// Pure: [{id, label, title, text}] for one act. act: {id}.
-export function parseSlovlex(html, act) {
-    // Leaf divs (.text, .oznacenie, .nadpis) hold inline links to other acts; keep their text up to the closing </div>.
-    const divs = [...html.matchAll(/<div[^>]*\bid="(paragraf-[^"]+\.(?:text|oznacenie|nadpis))"[^>]*>([\s\S]*?)<\/div>/g)]
-        .map((m) => ({ id: m[1], text: clean(m[2].replace(/<sup[^>]*>[\s\S]*?<\/sup>/g, '')) }))
-    const groups = new Map()
-    const titles = new Map()
-    for (const d of divs) {
-        const p = /^paragraf-(\d+[a-z]*)/.exec(d.id)?.[1]
-        if (!p) continue
-        if (d.id === `paragraf-${p}.nadpis`) { titles.set(p, d.text); continue }
-        if (!/\.(text|oznacenie)$/.test(d.id) || !d.text) continue
-        const ods = /\.odsek-(\d+[a-z]*)/.exec(d.id)?.[1] ?? null
-        const key = `${p}|${ods ?? ''}`
-        if (!groups.has(key)) groups.set(key, { p, ods, parts: [] })
-        if (d.id.endsWith('.oznacenie') && !/pismeno|bod/.test(d.id)) continue // "(1)" labels: the id already says it
-        groups.get(key).parts.push(d.text)
+// Pure: text of the page in document order, [{id, text, group, host}] per innermost element with an id. An id with "#" marks a
+// link inside a text and belongs to its parent. group: id of the enclosing group of paragraphs, whose heading titles them.
+// host: id of the enclosing quotation in an amending article; a § quoted there is text of another act.
+function blocks(html) {
+    const start = html.indexOf('id="predpis"')
+    // <sup>1a</sup>) is a footnote mark and stays as "1a)"; m<sup>2</sup> becomes m².
+    const src = (start < 0 ? html : html.slice(html.lastIndexOf('<', start))).replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/<sup[^>]*>([\s\S]*?)<\/sup>(?=(?:\s|<[^>]*>)*(\)?))/g, (m, inner, paren) => (/^\d+$/.test(inner) && !paren ? [...inner].map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).join('') : inner))
+    const out = [], stack = [], pdfs = []
+    let inPdfLink = false
+    for (const [tag, close, name, attrs] of src.matchAll(/<(\/?)([a-z][a-z0-9]*)\b((?:"[^"]*"|[^>"])*)>|[^<]+|</gi)) {
+        const owner = stack.findLast((id) => id && !id.includes('#'))
+        const add = (t) => {
+            if (!owner || inPdfLink) return
+            if (out.at(-1)?.id === owner) out.at(-1).text += t
+            else out.push({ id: owner, text: t, host: stack.findLast((id) => /^predpis\.clanok-.*\.citat$/.test(id)), group: stack.findLast((id) => /(^|\.)skupinaParagrafov-[^.]*$/.test(id)) })
+        }
+        if (!name) add(tag)
+        else if (name === 'div') { if (close) stack.pop(); else stack.push(/\bid="([^"]*)"/.exec(attrs)?.[1] ?? '') }
+        else if (name === 'a' && close) inPdfLink = false
+        else if (name === 'a' && attrs.includes('predpis-pdf-priloha')) { inPdfLink = true; pdfs.push({ id: owner, href: decode(/href="([^"]*)"/.exec(attrs)?.[1] ?? '') }) }
+        else if (/^t[dh]$/.test(name) && close) add(CELL)
+        else if (name === 'tr' && close) add(ROW)
+        else if (name === 'br' || name === 'p') add(' ')
     }
-    return [...groups.values()].map((g) => ({
-        id: `${act.id}:§${g.p}${g.ods ? `.ods${g.ods}` : ''}`,
-        label: `§ ${g.p}${g.ods ? ` ods. ${g.ods}` : ''}`,
-        title: titles.get(g.p) ?? '',
-        text: g.parts.join(' ').replace(/\s+([a-z]\))\s/g, '\n$1 ').trim(),
-    })).filter((x) => x.text)
+    return { pdfs, out: out.map((b) => ({ ...b, text: fold(b.text) })).filter((b) => b.text) }
 }
+
+// "odsek-1" -> "ods1", "pismeno-a" -> "pisma", "bod~1" -> "bod~1"; null for anything else.
+const seg = (s) => { const m = /^(odsek|pismeno|bod)(?:-(\w+))?(~\d+)?$/.exec(s); return m && `${{ odsek: 'ods', pismeno: 'pism', bod: 'bod' }[m[1]]}${m[2] ?? ''}${m[3] ?? ''}` }
+// Pure: "ods1.pisma.bod2" -> " ods. 1 písm. a) bod 2".
+export const segLabel = (path) => path.split('.').filter(Boolean).map((s) => s.replace(/~\d+$/, '')).map((s) => (s.startsWith('ods') ? ` ods. ${s.slice(3)}` : s.startsWith('pism') ? ` písm. ${s.slice(4)})` : ` bod ${s.slice(3)}`.trimEnd())).join('')
+
+// Pure: one act page -> {provisions: [{id, label, title, text, anchors}], unsupported: [{id, label, reason, url}]}.
+// anchors: {"pisma.bod1": [from, to]} exact slices of text. Sections that exist only as a PDF are listed, not guessed.
+export function parseSlovlexPage(html, act) {
+    const { out, pdfs } = blocks(html)
+    const groups = new Map(), titles = new Map(), names = new Map(), headings = new Map(), annexes = new Map()
+    const put = (key, make, path, kind, text) => {
+        if (!groups.has(key)) groups.set(key, { ...make, text: '', anchors: {} })
+        const g = groups.get(key)
+        // A label, a table or a block after the list starts a new line; the text after its own label continues it.
+        const glue = !g.text ? '' : kind === 'text' && g.last === `${path.join('.')}|oznacenie` ? ' ' : kind === 'inline' ? ' ' : '\n'
+        g.text += glue
+        const from = g.text.length
+        g.text += text
+        g.last = `${path.join('.')}|${kind}`
+        path.forEach((_, i) => { const k = path.slice(0, i + 1).join('.'); g.anchors[k] = [g.anchors[k]?.[0] ?? from, g.text.length] })
+    }
+    for (const { id, text, group, host } of out) {
+        const parts = (host ?? id).split('.')
+        const last = parts.at(-1)
+        const kind = last === 'oznacenie' ? 'oznacenie' : 'text'
+        const par = /^paragraf-(\d+[a-z]*(?:~\d+)?)$/.exec(parts[0])?.[1]
+        const clanok = parts[0] === 'predpis' && /^clanok-(\w+(?:~\d+)?)$/.exec(parts[1] ?? '')?.[1]
+        if (/^skupinaParagrafov-/.test(parts.at(-2) ?? '')) headings.set(parts.slice(0, -1).join('.'), [headings.get(parts.slice(0, -1).join('.')), text].filter(Boolean).join(' '))
+        else if (par) {
+            if (parts.length === 2 && last === 'nadpis') { titles.set(par, text); continue }
+            const path = parts.slice(1, -1).map(seg).filter(Boolean)
+            const ods = path[0]?.startsWith('ods') ? path.shift() : ''
+            if (last === 'oznacenie' && !path.length) continue // "§ 1", "(1)": the id already says it
+            put(`§${par}|${ods}`, { id: `§${par}${ods && `.${ods}`}`, label: `§ ${par.replace(/~\d+$/, '')}${segLabel(ods)}`, title: () => titles.get(par) ?? headings.get(group) ?? '' }, path, kind, text)
+        } else if (clanok) {
+            if (parts.length === 3 && last === 'oznacenie') { names.set(clanok, text); continue }
+            if (parts.length === 3 && last === 'nadpis') { titles.set(`cl${clanok}`, text); continue }
+            const top = seg(parts[2]) ?? ''
+            if (last === 'oznacenie' && parts.length === 4) continue
+            const quoted = parts.some((p) => p === 'citat' || p.startsWith('blokTextu'))
+            put(`cl${clanok}|${top}`, { id: `cl${clanok}${top && `.${top}`}`, label: () => `${names.get(clanok) ?? `Čl. ${clanok}`}${segLabel(top)}`, title: () => titles.get(`cl${clanok}`) ?? '' }, [], quoted ? 'inline' : kind, text)
+        } else if (parts[0] === 'prilohy' && parts.length > 2) {
+            const key = parts[1]
+            if (parts.length === 3 && last === 'oznacenie') { annexes.set(key, text); continue }
+            put(key, { annex: key }, [parts.slice(2, -1).join('.')].filter(Boolean), kind, text)
+        } else if (parts[0] === 'poznamky' && last !== 'oznacenie') {
+            const n = parts[1].replace('poznamka-', '')
+            // Slov-lex keeps footnotes of repealed text on the page; the binding PDF does not print them.
+            if (!html.includes(`href="#poznamky.poznamka-${n}"`)) continue
+            put(parts[1], { id: `pozn${n}`, label: `Poznámka pod čiarou ${n})`, title: '' }, [], 'text', text)
+        }
+    }
+    // "Príloha č. 1 k zákonu …" -> priloha1; an annex without a number -> priloha.
+    const annexKeys = [...new Set([...annexes.keys(), ...[...groups.values()].map((g) => g.annex).filter(Boolean)])]
+    const annexId = (key) => {
+        const own = (k) => /^príloha\s+č\.\s*(\d+[a-z]*)/i.exec(annexes.get(k) ?? '')?.[1] ?? ''
+        const n = annexKeys.slice(0, annexKeys.indexOf(key)).filter((k) => own(k) === own(key)).length
+        return { id: `priloha${own(key)}${n ? `~${n}` : ''}`, label: `Príloha${own(key) && ` č. ${own(key)}`}`, title: annexes.get(key) ?? '' }
+    }
+    const value = (v) => (typeof v === 'function' ? v() : v)
+    const provisions = [...groups.values()].map((g) => {
+        const { id, label, title } = g.annex ? annexId(g.annex) : g
+        const anchors = g.annex ? {} : g.anchors
+        return { id: `${act.id}:${id}`, label: value(label), title: value(title), text: g.text, ...(Object.keys(anchors).length ? { anchors } : {}) }
+    })
+    const unsupported = [
+        ...pdfs.map(({ id, href }) => ({ ...annexId(id.split('.')[1]), reason: 'len v PDF', url: new URL(href, act.url ?? 'https://static.slov-lex.sk/').href })),
+        ...annexKeys.filter((k) => !groups.has(k) && !pdfs.some((p) => p.id.split('.')[1] === k)).map((k) => ({ ...annexId(k), reason: 'bez textu na stránke', url: act.url })),
+    ].map(({ id, label, reason, url }) => ({ id: `${act.id}:${id}`, label, reason, url }))
+    return { provisions, unsupported }
+}
+export const parseSlovlex = (html, act) => parseSlovlexPage(html, act).provisions
 
 // Pure: newest version date (YYYYMMDD) on a Slov-lex version list page that is not after `today`.
 export function latestVersion(listHtml, today = new Date()) {

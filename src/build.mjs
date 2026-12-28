@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isoDate, openDb, storeVersions, today } from './db.mjs'
 import { parseFormex } from './formex.mjs'
-import { pageMeta, parseSlovlex, versionList } from './slovlex.mjs'
+import { pageMeta, parseSlovlexPage, versionList } from './slovlex.mjs'
 
 const ACTS = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'acts.json'), 'utf8'))
 const UA = { 'User-Agent': 'pravo-mcp/0.1 (+https://github.com/LabZoneSK/pravo-mcp)' }
@@ -35,14 +35,14 @@ async function euAct(act, { get }) {
 
 const sha = (data) => createHash('sha256').update(data).digest('hex')
 
-// versions: dates (YYYY-MM-DD) from the official list to index besides the one effective today.
+// versions (here and in acts.json): dates (YYYY-MM-DD) from the official list to index besides the one effective today.
 async function skAct(act, { get, pause, versions = [], today }) {
     const base = `https://static.slov-lex.sk/static/SK/ZZ/${act.year}/${act.no}/`
     const official = versionList(await (await get(base)).text())
     const current = official.filter((v) => v.from && v.from <= today).sort((a, b) => a.from.localeCompare(b.from)).at(-1)
     if (!current) throw new Error(`${act.id}: no effective version on the official list`)
     const items = []
-    for (const version of [...new Set([...versions, current.version])].sort()) {
+    for (const version of [...new Set([...(act.versions ?? []), ...versions, current.version])].sort()) {
         const v = official.find((x) => x.version === version)
         if (!v) throw new Error(`${act.id}: ${version} is not on the official list (${official.map((x) => x.version).join(', ')})`)
         await pause()
@@ -54,8 +54,9 @@ async function skAct(act, { get, pause, versions = [], today }) {
         if (meta.from !== v.from) throw new Error(`${url}: page says effective from ${meta.from}, the list says ${v.from}`)
         const full = { ...act, version, effective_from: v.from, effective_to: v.to, published: meta.published, source_hash: sha(html), url,
             binding_url: `https://static.slov-lex.sk/pdf/SK/ZZ/${act.year}/${act.no}/ZZ_${act.year}_${act.no}_${file}.pdf`,
-            provenance: 'static.slov-lex.sk, HTML', coverage: 'Len text paragrafov; prílohy a poznámky pod čiarou nie sú v indexe.' }
-        items.push({ act: full, provisions: parseSlovlex(html, full) })
+            provenance: 'static.slov-lex.sk, HTML', coverage: 'Paragrafy, články, prílohy a poznámky pod čiarou z HTML; časti, ktoré sú len v PDF, vymenúva unsupported. Úvodná veta, názvy častí a podpisy nie sú v indexe.' }
+        const { provisions, unsupported } = parseSlovlexPage(html, full)
+        items.push({ act: { ...full, unsupported }, provisions })
     }
     return { items, official }
 }
